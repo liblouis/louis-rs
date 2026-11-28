@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0029: Ship the liblouis tables as a separate data crate, read through an in-memory table source
+* PROPOSED ADR-0029: Ship the liblouis tables as a separate data crate, read through an in-memory table provider
 - Deciders :: CE
 - Date :: [2026-11-27 Fri]
 
@@ -102,11 +102,40 @@ bundled, a precompiled form is used only when compiling the data is the
 expensive part (hyphenation, hypher); data that changes on its own
 schedule sits in a crate of its own (webpki-roots, ICU4X data crates).
 
+** Prior art: table resolvers
+
+Letting the application decide where tables come from is not new. What
+the earlier designs return is a location; the table provider returns the
+text.
+
+- liblouis :: ~lou_registerTableResolver~ (2014) replaces the global
+  resolver with a callback ~char **resolver(const char *table, const
+  char *base)~ that returns file paths. liblouis opens and reads them
+  itself, so the tables are files on disk.
+- [[https://github.com/liblouis/liblouis-java][liblouis-java]] :: the interface ~TableResolver~ has ~URL resolve(String
+  table, URL base)~ and ~Set<String> list()~. A URL may point into a
+  jar, and ~EmbeddedTableResolver~ ships the tables in the jar, the
+  counterpart of ~louis-tables~. Since liblouis reads only files, the
+  bindings copy each such table to a temporary file and pass its path
+  on.
+- [[https://github.com/liblouis/louis-rs/pull/28][PR #28]] :: a ~louis-rs~ trait that returned a path, closed in favour
+  of ~with_search_path~. A path serves only tables that are files, as
+  long as the parser reads and canonicalizes what the lookup returns.
+
+The table provider moves reading and the key for the cycle check into the
+source, so no table needs to be a file. It is called a provider, as in
+ICU4X's data providers, and not a resolver, because it returns the
+table rather than where it is. It has no ~base~: an ~include~
+is looked up the same way as any table, not relative to the including
+file ([[file:0015-table-lookup.org][ADR-0015]]). It has no ~list()~; the names a metadata index needs
+come from ~louis_tables::names()~ when it is added (below), as
+~list()~ does in liblouis-java.
+
 ** Considered Options
 
 For reading tables:
 
-- Table source :: an in-memory table source behind a trait, the shape
+- Table provider :: an in-memory table provider behind a trait, the shape
   proposed in [[https://github.com/liblouis/louis-rs/pull/10][PR #10]]
 - Serialized rules :: [[https://github.com/liblouis/louis-rs/pull/10][PR #10]] as submitted: serde on ~Rule~, gzipped
   bincode
@@ -122,10 +151,10 @@ For distributing the tables:
 
 ** Decision Outcome
 
-Proposed: Table source and Data crate. This is open for feedback; nothing
+Proposed: Table provider and Data crate. This is open for feedback; nothing
 is implemented yet.
 
-*** Reading: a table source
+*** Reading: a table provider
 
 The three spots where the parser touches the filesystem -- ~find_file~
 on the search path, ~canonicalize~ for cycle detection, and
@@ -133,7 +162,7 @@ on the search path, ~canonicalize~ for cycle detection, and
 method:
 
 #+begin_src rust
-  pub trait TableSource {
+  pub trait TableProvider {
       /// The table or dictionary called `name`. Two names for one table
       /// give the same key. A table that does not exist is an error of
       /// kind `NotFound`.
@@ -191,7 +220,7 @@ Two implementations come with ~louis-rs~:
 - a search path :: today's behaviour: the key is ~TableKey::File~ with
   the canonical path of the file found. It is a private newtype around
   ~search_path::SearchPath~, not ~SearchPath~ itself: an implementation
-  of a public trait is public, so implementing ~TableSource~ for
+  of a public trait is public, so implementing ~TableProvider~ for
   ~SearchPath~ would make the 0.x ~search_path~ crate part of
   ~louis-rs~'s public API and a breaking release of it a breaking release
   of ~louis-rs~. A caller gives a search path as today, to ~new~ (from
@@ -241,7 +270,7 @@ a release callback and a context pointer:
       LouisGetTable get, LouisRelease release, void *ctx);
 #+end_src
 
-louis-capi wraps the callbacks in a type that implements ~TableSource~:
+louis-capi wraps the callbacks in a type that implements ~TableProvider~:
 it copies the text into a ~String~, checks that it is UTF-8, then calls
 ~release~ if it is not ~NULL~; ~NULL~ from ~get~ is ~NotFound~, and the key is
 always ~TableKey::Name~. A search path stays the ~search_path~ parameter
@@ -260,11 +289,11 @@ of ~louis_translator_new~.
   a major version, as anywhere.
 - API :: one function, ~get(name: &str) -> Option<String>~, the text of
   a table or ~.dic~ file. It has the shape of the
-  ~Fn(&str) -> Option<String>~ implementation of ~TableSource~ above, so
+  ~Fn(&str) -> Option<String>~ implementation of ~TableProvider~ above, so
   the host passes it as it is:
   ~Translator::with_source(&louis_tables::get, ...)~.
 - Dependencies :: none on ~louis-rs~, in either direction. If ~louis-tables~
-  implemented ~TableSource~ itself it would depend on ~louis-rs~, and since
+  implemented ~TableProvider~ itself it would depend on ~louis-rs~, and since
   a new 0.x minor of ~louis-rs~ is outside ~^0.x~, every library minor
   would need a table release. If ~louis-rs~ depended on ~louis-tables~
   behind a feature, every table release would need a library release.
@@ -303,7 +332,7 @@ and after, so applications are not affected by the move.
 
 Not decided here, but the trait is meant not to stand in the way. The
 metadata index needs two things: the names of all tables, and their
-text. The text comes through ~TableSource::get~. The names need not
+text. The text comes through ~TableProvider::get~. The names need not
 come from the trait: the caller passes them, a directory listing for a
 search path, as ~louis::metadata~ does now, and for the bundled set a
 function ~louis_tables::names()~, added to the crate when the index
@@ -326,7 +355,7 @@ is:
   An application can compile in only the files it needs instead, with
   a function over ~include_str!~, at the cost of listing every table
   and what it includes.
-- Downloaded :: ~TableSource::get~ is synchronous, while ~fetch~ in a
+- Downloaded :: ~TableProvider::get~ is synchronous, while ~fetch~ in a
   browser is asynchronous and cannot be waited for on the main thread.
   The page holds the texts it has downloaded, and the source is a
   closure over them. A compile that fails with ~TableError::NotFound~
@@ -372,7 +401,7 @@ tried.
 
 ** Pros and Cons of the Options
 
-*** Table source
+*** Table provider
 
 - Good, because it removes the filesystem as a requirement without a
   format of its own: what goes in is liblouis table text.
@@ -438,7 +467,7 @@ tried.
 
 - [[https://github.com/liblouis/louis-rs/issues/61][Issue #61]] -- the future of table updates
 - [[https://github.com/liblouis/louis-rs/pull/10][PR #10]] -- gzip+bincode rule bundles, the load-time measurements, and
-  the ~TableSource~ proposal
+  the ~TableProvider~ proposal
 - [[file:0015-table-lookup.org][ADR-0015]] -- table lookup on the search path
 - [[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]] -- why the ~hyph_*.dic~ files are not needed
 - [[https://doc.rust-lang.org/cargo/reference/publishing.html][Cargo book]] -- the 10 MB upload limit
