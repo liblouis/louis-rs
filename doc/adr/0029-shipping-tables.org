@@ -243,8 +243,9 @@ Both give ~TableKey::Name~, so a cycle across the two is caught.
 
 A trait rather than a function parameter, because a trait can gain a
 method with a default implementation without breaking its
-implementations, where a function parameter cannot change at all. The implementation for functions keeps
-the plain function as easy to pass as a parameter would be.
+implementations, where a function parameter cannot change at all. The
+implementation for functions keeps the plain function as easy to pass
+as a parameter would be.
 
 The trait is public API under semver, so it stays this small.
 
@@ -299,11 +300,30 @@ of ~louis_translator_new~.
   ~Translator::with_provider(&louis_tables::get, ...)~. ~names()~ is the
   names of all files in the crate, to build a ~louis::metadata~ index
   from (below); it is not meant for choosing a table by its name.
-- Dependencies :: none on ~louis-rs~, in either direction. If ~louis-tables~
-  implemented ~TableProvider~ itself it would depend on ~louis-rs~, and since
-  a new 0.x minor of ~louis-rs~ is outside ~^0.x~, every library minor
-  would need a table release. If ~louis-rs~ depended on ~louis-tables~
-  behind a feature, every table release would need a library release.
+- Dependencies :: none, in either direction. The two crates meet at a
+  shape, ~Fn(&str) -> Option<String>~, which is plain Rust and belongs
+  to neither: ~louis-tables~ exports a function of that shape, and the
+  blanket implementation in ~louis-rs~ makes every such function a
+  ~TableProvider~, turning ~None~ into ~NotFound~ and the name into the
+  key. The application, which depends on both, joins them in one call.
+  Implementing a trait for every function of a shape is common in Rust:
+  ~std~ implements ~Pattern~ for every ~FnMut(char) -> bool~, nom its
+  ~Parser~ for functions, axum its ~Handler~ for async functions. A
+  crate holding only the trait, as ~log~ and ~serde~ do, would let
+  ~louis-tables~ implement it itself; that pays off when many crates
+  implement a trait, not for one function.
+
+  A dependency would tie releases together. If ~louis-tables~
+  implemented ~TableProvider~ itself it would depend on ~louis-rs~, and
+  since a new 0.x minor of ~louis-rs~ is outside ~^0.x~, every library
+  minor would need a table release. If ~louis-rs~ depended on
+  ~louis-tables~ behind a feature, every table release would need a
+  library release. After ~louis-rs~ 1.0 the first cost mostly goes away,
+  but not the direction: the tables are data that ~louis-rs~ reads, and
+  depending on its API would pull the engine into anything that only
+  wants the texts, such as a table checker. What ties the two crates is
+  that the tables need a ~louis-rs~ that knows their opcodes, which a
+  cargo dependency does not express; Compatibility (next) records it.
 - Compatibility :: as the crates do not depend on each other, a
   ~louis-tables~ release whose tables need a newer ~louis-rs~ -- a new
   opcode, say -- states the lowest ~louis-rs~ version it works with, in
