@@ -128,8 +128,8 @@ ICU4X's data providers, and not a resolver, because it returns the
 table rather than where it is. It has no ~base~: an ~include~
 is looked up the same way as any table, not relative to the including
 file ([[file:0015-table-lookup.org][ADR-0015]]). It has no ~list()~; the names a metadata index needs
-come from ~louis_tables::names()~ when it is added (below), as
-~list()~ does in liblouis-java.
+come from ~louis_tables::names()~ (below), as they come from ~list()~
+in liblouis-java.
 
 ** Considered Options
 
@@ -235,10 +235,15 @@ A constructor ~Translator::with_source(&source, &tables, direction)~ sits
 next to ~with_search_path~. ~include~ is handled by the one parser that
 knows it, and ~.dic~ includes work like any other.
 
+An application that carries tables of its own, such as a fix from a
+liblouis pull request not yet released, puts them in front of the
+bundled ones with a function that tries its own first:
+~|name| own.get(name).cloned().or_else(|| louis_tables::get(name))~.
+Both give ~TableKey::Name~, so a cycle across the two is caught.
+
 A trait rather than a function parameter, because a trait can gain a
 method with a default implementation without breaking its
-implementations, ~names~ for the metadata index say, where a function
-parameter cannot change at all. The implementation for functions keeps
+implementations, where a function parameter cannot change at all. The implementation for functions keeps
 the plain function as easy to pass as a parameter would be.
 
 The trait is public API under semver, so it stays this small.
@@ -287,11 +292,13 @@ of ~louis_translator_new~.
   those numbers, and after liblouis is retired the numbering carries on
   with no C release behind it. A change to the crate's small API takes
   a major version, as anywhere.
-- API :: one function, ~get(name: &str) -> Option<String>~, the text of
-  a table or ~.dic~ file. It has the shape of the
+- API :: two functions. ~get(name: &str) -> Option<String>~ is the text
+  of a table or ~.dic~ file. It has the shape of the
   ~Fn(&str) -> Option<String>~ implementation of ~TableProvider~ above, so
   the host passes it as it is:
-  ~Translator::with_source(&louis_tables::get, ...)~.
+  ~Translator::with_source(&louis_tables::get, ...)~. ~names()~ is the
+  names of all files in the crate, to build a ~louis::metadata~ index
+  from (below); it is not meant for choosing a table by its name.
 - Dependencies :: none on ~louis-rs~, in either direction. If ~louis-tables~
   implemented ~TableProvider~ itself it would depend on ~louis-rs~, and since
   a new 0.x minor of ~louis-rs~ is outside ~^0.x~, every library minor
@@ -314,8 +321,10 @@ of ~louis_translator_new~.
   decompressed when it is read. Plain ~include_str!~ would put 15 MB into
   every binary that uses the crate, which is the size that matters to
   the mobile applications this is for; per-file compression keeps it
-  near 3 MB and reads only the tables a translator needs. The source
-  stays plain text in git so a sync shows as a readable diff.
+  near 3 MB and reads only the tables a translator needs. Compression
+  is always on; no feature turns it off, as no application has asked
+  for plain text in the binary. The source stays plain text in git so a
+  sync shows as a readable diff.
 - Sync, while liblouis lives :: a script copies ~table_files~ from a
   liblouis tag into the crate, followed by a release of ~louis-tables~
   alone. The crate is not a second place to edit tables; a fix goes to
@@ -334,12 +343,17 @@ Not decided here, but the trait is meant not to stand in the way. The
 metadata index needs two things: the names of all tables, and their
 text. The text comes through ~TableProvider::get~. The names need not
 come from the trait: the caller passes them, a directory listing for a
-search path, as ~louis::metadata~ does now, and for the bundled set a
-function ~louis_tables::names()~, added to the crate when the index
-needs it; adding it breaks nothing. A query then yields names, and the source
-loads them; names stay what ~include~ lines use. If building the index
-from a bundled set turns out slow, the build script of ~louis-tables~
-can precompute it.
+search path, as ~louis::metadata~ does now, and ~louis_tables::names()~
+for the bundled set. So ~louis::metadata~ gains a way to build an index
+from a provider and a list of names, next to the one from a search
+path. An application lists and chooses tables by their metadata
+through that index, as Paperback's table picker does by language and
+name; liblouis's ~lou_indexTables~ and liblouis-java's ~list()~ feed
+their indexes the same way. A query then yields names, and the provider
+loads them; names stay what ~include~ lines use. Building the index
+from the bundled set decompresses every file, which takes under 0.04 s
+in a prototype; if it turns out slow, the build script of
+~louis-tables~ can precompute it.
 
 *** In the browser
 
@@ -371,6 +385,15 @@ round; it is left until someone builds such a page. The metadata index
 would need the names from ~louis_tables::names()~ (above), since there
 is no directory to list. Building ~louis-rs~ for ~wasm32~ has not been
 tried.
+
+*** Not covered: braille ASCII
+
+Which ASCII character stands for which cell, as an application needs
+to read a BRF file, is not a question of where tables come from. In
+~louis-rs~ it belongs to ~BrailleEncoding~, loaded from a display table
+such as ~de-de.dis~, not to the ~display~ rules a translation table
+includes, which are ignored. Exposing that mapping is left to an issue
+of its own.
 
 *** Positive Consequences
 
@@ -457,11 +480,6 @@ tried.
 - Good, because there is nothing to maintain.
 - Bad, because every application repeats Paperback's packing, and
   picks its own liblouis snapshot.
-
-** Open Questions
-
-- Compression :: whether per-file compression is the default, or plain
-  text with compression behind a feature.
 
 ** Links
 
