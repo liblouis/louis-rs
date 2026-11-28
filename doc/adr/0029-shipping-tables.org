@@ -122,8 +122,8 @@ text.
   of ~with_search_path~. A path serves only tables that are files, as
   long as the parser reads and canonicalizes what the lookup returns.
 
-The table provider moves reading and the key for the cycle check into the
-source, so no table needs to be a file. It is called a provider, as in
+The table provider takes over reading and the key for the cycle check,
+so no table needs to be a file. It is called a provider, as in
 ICU4X's data providers, and not a resolver, because it returns the
 table rather than where it is. It has no ~base~: an ~include~
 is looked up the same way as any table, not relative to the including
@@ -179,7 +179,7 @@ method:
   pub enum TableKey {
       /// A file found on a search path, by its canonical path.
       File(PathBuf),
-      /// A table from an in-memory source or a data crate, by its name.
+      /// A table from an in-memory provider or a data crate, by its name.
       Name(String),
   }
 #+end_src
@@ -195,23 +195,23 @@ The key is a type of its own rather than a ~PathBuf~ or a ~String~. A
 have; a ~String~ says nothing about what it holds. With ~TableKey~ an
 error says which kind of table it is in, a file by its path or a table
 by its name, and ~#[non_exhaustive]~ leaves room for another kind of
-source without breaking a ~match~ on it.
+provider without breaking a ~match~ on it.
 
 ~text~ is the whole text rather than a reader (~io::BufRead~). A reader
 would let the parser take a table line by line, but the largest table,
 ~zh-tw.ctb~, is 1.5 MB, and the rules parsed from it and the tries
 compiled from those are kept in memory anyway and are several times
 larger. A reader would save that text only while it is parsed, make the
-in-memory sources wrap their text in a ~Cursor~, and bring read and UTF-8
+in-memory providers wrap their text in a ~Cursor~, and bring read and UTF-8
 errors into the middle of a table. As changing the type of ~text~ later
 breaks every implementation, this has to be settled before the trait
 is released, for tables of the
 size liblouis has.
 
-~text~ is a ~String~, not a ~Cow<'_, str>~ borrowed from the source. A
+~text~ is a ~String~, not a ~Cow<'_, str>~ borrowed from the provider. A
 borrow would put a lifetime on ~Table~ and on the trait, and save one
 copy of at most 1.5 MB per table loaded, next to about 19 ms for
-compiling a table. Of the sources, only a function over texts held in
+compiling a table. Of the providers, only a function over texts held in
 memory would copy where it does not have to: ~louis-tables~ decompresses into a
 new ~String~ anyway, and the C API copies anyway (below).
 
@@ -231,7 +231,7 @@ Two implementations come with ~louis-rs~:
   or for tables held in memory, such as a closure over a map:
   the key is ~TableKey::Name~, and ~None~ is ~NotFound~.
 
-A constructor ~Translator::with_source(&source, &tables, direction)~ sits
+A constructor ~Translator::with_provider(&provider, &tables, direction)~ sits
 next to ~with_search_path~. ~include~ is handled by the one parser that
 knows it, and ~.dic~ includes work like any other.
 
@@ -255,22 +255,22 @@ part of a cycle, and the chain of keys starts empty below it. Its rules
 carry no key either, so its errors name no table, as today. The path an
 ~AnchoredRule~ keeps, ~Option<PathBuf>~ today, becomes ~Option<TableKey>~,
 ~None~ for such a table. ~from_table_source~, which today refuses
-~include~, takes a source for what the text includes:
-~Translator::from_table_source(text, &source, direction)~. This changes
+~include~, takes a provider for what the text includes:
+~Translator::from_table_source(text, &provider, direction)~. This changes
 its signature, which the next 0.x minor allows. The YAML test runner
 does the same with the search path from ~LOUIS_TABLE_PATH~, and an
 application can put a small table of its own on top of the ones in
 ~louis-tables~.
 
 In the C API of louis-capi ([[file:0023-c-api.org][ADR-0023]]) none of these types appear. A
-source there is a callback that returns a table's text or ~NULL~, with
+provider there is a callback that returns a table's text or ~NULL~, with
 a release callback and a context pointer:
 
 #+begin_src c
   typedef const char *(*LouisGetTable)(void *ctx, const char *name);
   typedef void (*LouisRelease)(void *ctx, const char *text);
 
-  LouisTranslator *louis_translator_new_with_source(
+  LouisTranslator *louis_translator_new_with_provider(
       const char *const *tables, size_t n_tables, LouisDirection direction,
       LouisGetTable get, LouisRelease release, void *ctx);
 #+end_src
@@ -296,7 +296,7 @@ of ~louis_translator_new~.
   of a table or ~.dic~ file. It has the shape of the
   ~Fn(&str) -> Option<String>~ implementation of ~TableProvider~ above, so
   the host passes it as it is:
-  ~Translator::with_source(&louis_tables::get, ...)~. ~names()~ is the
+  ~Translator::with_provider(&louis_tables::get, ...)~. ~names()~ is the
   names of all files in the crate, to build a ~louis::metadata~ index
   from (below); it is not meant for choosing a table by its name.
 - Dependencies :: none on ~louis-rs~, in either direction. If ~louis-tables~
@@ -362,7 +362,7 @@ browser has no filesystem, so a search path finds nothing; the tables
 are compiled into the module or downloaded. Both fit the trait as it
 is:
 
-- Compiled in :: ~with_source(&louis_tables::get, ...)~ works
+- Compiled in :: ~with_provider(&louis_tables::get, ...)~ works
   unchanged; ~include_bytes!~ and ~miniz_oxide~ need no filesystem. The
   whole set adds about 2.9 MB to the download, which suits an
   installed application more than a web page that needs one language.
@@ -371,7 +371,7 @@ is:
   and what it includes.
 - Downloaded :: ~TableProvider::get~ is synchronous, while ~fetch~ in a
   browser is asynchronous and cannot be waited for on the main thread.
-  The page holds the texts it has downloaded, and the source is a
+  The page holds the texts it has downloaded, and the provider is a
   closure over them. A compile that fails with ~TableError::NotFound~
   names the missing table; the page downloads it and compiles again,
   one parse per missing file. In a Web Worker, a synchronous
@@ -401,11 +401,11 @@ of its own.
   includes and error locations included, with no parsing of its own.
 - Tables and library release independently; neither waits for the
   other.
-- Every table still goes through the parser. An in-memory source can
-  resolve an ~include~ only to a name in its own map, never to a path
+- Every table still goes through the parser. An in-memory provider can
+  resolve an ~include~ only to a name in its own tables, never to a path
   on disk, so it trusts less than the search path does.
 - Applications that do not want the bundled set pay nothing: they use
-  ~with_search_path~ or a source of their own.
+  ~with_search_path~ or a provider of their own.
 
 *** Negative Consequences
 
