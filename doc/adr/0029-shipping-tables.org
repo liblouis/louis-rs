@@ -127,9 +127,8 @@ so no table needs to be a file. It is called a provider, as in
 ICU4X's data providers, and not a resolver, because it returns the
 table rather than where it is. It has no ~base~: an ~include~
 is looked up the same way as any table, not relative to the including
-file ([[file:0015-table-lookup.org][ADR-0015]]). It has no ~list()~; the names a metadata index needs
-come from ~louis_tables::names()~ (below), as they come from ~list()~
-in liblouis-java.
+file ([[file:0015-table-lookup.org][ADR-0015]]). It has no ~list()~: the metadata index, which
+~list()~ feeds in liblouis-java, gets its input elsewhere (below).
 
 ** Considered Options
 
@@ -297,9 +296,11 @@ of ~louis_translator_new~.
   of a table or ~.dic~ file. It has the shape of the
   ~Fn(&str) -> Option<String>~ implementation of ~TableProvider~ above, so
   the host passes it as it is:
-  ~Translator::with_provider(&louis_tables::get, ...)~. ~names()~ is the
-  names of all files in the crate, to build a ~louis::metadata~ index
-  from (below); it is not meant for choosing a table by its name.
+  ~Translator::with_provider(&louis_tables::get, ...)~. ~metadata()~ is
+  the metadata of every table that has some, computed by the build
+  script, to build a ~louis::metadata~ index from (below). The crate
+  has no list of its file names: tables are chosen by their metadata,
+  and the files they include by the tables.
 - Dependencies :: none, in either direction. The two crates meet at a
   shape, ~Fn(&str) -> Option<String>~, which is plain Rust and belongs
   to neither: ~louis-tables~ exports a function of that shape, and the
@@ -357,27 +358,43 @@ of ~louis_translator_new~.
 move into this repository. They are published as ~louis-tables~ before
 and after, so applications are not affected by the move.
 
-*** Towards selecting tables by metadata
+*** Selecting tables by metadata
 
-Not decided here, but the trait is meant not to stand in the way. The
-metadata index needs two things: the names of all tables, and their
-text. The text comes through ~TableProvider::get~. The names need not
-come from the trait: the caller passes them, a directory listing for a
-search path, as ~louis::metadata~ does now, and ~louis_tables::names()~
-for the bundled set. So ~louis::metadata~ gains a way to build an index
-from a provider and a list of names, next to the one from a search
-path. An application lists and chooses tables by their metadata
-through that index, as Paperback's table picker does by language and
-name; liblouis's ~lou_indexTables~ and liblouis-java's ~list()~ feed
-their indexes the same way. A query then yields names, and the provider
-loads them; names stay what ~include~ lines use. Building the index
-from the bundled set decompresses every file, which takes under 0.04 s
-in a prototype; if it turns out slow, the build script of
-~louis-tables~ can precompute it.
+An application chooses a table by a query, such as
+~language:de contraction:full~; the index in ~louis::metadata~ answers
+it with a name, and the provider gives that table's text. The parser
+sees only names and text. Matching and ranking are the same for every
+provider, so they stay in ~louis::metadata~ and not on the trait. A list
+of all tables is not on the trait either: a plain function cannot
+give one, and a provider that downloads tables does not know them all.
+
+The index is built from each table's ~#+key: value~ lines. For a search
+path, ~louis::metadata~ reads them from the files, as now. For the
+bundled set, the build script of ~louis-tables~ reads them once, and
+~metadata()~ returns them:
+
+#+begin_src rust
+  // louis-tables
+  pub fn metadata() -> &'static [(&'static str, &'static [(&'static str, &'static str)])];
+  // louis-rs
+  let index = metadata::Index::from_metadata(louis_tables::metadata());
+  let table = index.find(&"language:de contraction:full".parse()?);
+#+end_src
+
+The shape is plain Rust again, so neither crate depends on the other.
+The pairs are a slice and not a map: a table may repeat a key, as the
+Norwegian tables do with ~language~ (30 repeats in all), and a slice can
+be compiled in as it is. They come to about 20 KB, from 197 of the
+tables. Nothing is decompressed to build the index, and a table picker
+such as Paperback's lists the tables without unpacking any. The rule
+for reading ~#+key: value~ then exists twice, in ~louis::metadata~ and
+in the build script; a test of ~louis-tables~ compares the two on the
+bundled files. liblouis's ~lou_indexTables~ and liblouis-java's
+~list()~ feed their indexes from a list of files instead.
 
 *** In the browser
 
-Not decided here either. A build of ~louis-rs~ for WebAssembly in a
+Not decided here. A build of ~louis-rs~ for WebAssembly in a
 browser has no filesystem, so a search path finds nothing; the tables
 are compiled into the module or downloaded. Both fit the trait as it
 is:
@@ -401,9 +418,9 @@ An asynchronous trait would make the parser and every caller
 asynchronous for the sake of one platform, and is not proposed. A list
 of what each table includes, generated by the build script of
 ~louis-tables~, would let a page download all of a table's files in one
-round; it is left until someone builds such a page. The metadata index
-would need the names from ~louis_tables::names()~ (above), since there
-is no directory to list. Building ~louis-rs~ for ~wasm32~ has not been
+round; it is left until someone builds such a page. A page can
+download the index of ~metadata()~ first, about 20 KB, and then only
+the tables a query picks. Building ~louis-rs~ for ~wasm32~ has not been
 tried.
 
 *** Not covered: braille ASCII
