@@ -392,6 +392,40 @@ in the build script; a test of ~louis-tables~ compares the two on the
 bundled files. liblouis's ~lou_indexTables~ and liblouis-java's
 ~list()~ feed their indexes from a list of files instead.
 
+*** Picking tables at build time
+
+Planned for after the first release, not part of it. An application
+that needs a few languages carries the whole set, about 3 MB. As
+hypher does, ~louis-tables~ would get one Cargo feature per primary
+language subtag of the ~#+language~ lines, all on by default; an
+application turns the defaults off and names its languages. The build
+script keeps each table of an enabled language and follows its
+~include~ lines. Because the default is the whole set, adding the
+features breaks no one.
+
+- A base is always built in: the files no language reaches, such as
+  ~braille-patterns.cti~ (which applications pass next to a table, and
+  which the tables of 17 languages do not include), the display tables,
+  and the 16 tables with no ~#+language~. That comes to 50 files, about
+  170 KB.
+- ~metadata()~ lists only the tables that are built in, so the index
+  finds nothing that ~get~ cannot return.
+- A subtag can reach more than its own language: ~ancient-languages-us.utb~
+  has 36 ~#+language~ lines, so ~hbo~ also brings the Akkadian,
+  cuneiform, Syriac and Ugaritic tables, 27 files and about 250 KB
+  with the base.
+- The features are written out in ~Cargo.toml~, as Cargo cannot generate
+  them, about 137 in all; a test compares them with the ~#+language~
+  lines. A value that is not a valid feature name, such as the
+  ~#+language: *~ of one table, needs a rule of its own.
+- If the ~hyph_*.dic~ join the crate, each goes with the language in its
+  name, ~hyph_de_DE.dic~ with ~de~.
+
+Until then, an application can compile in only the files it needs with
+a function over ~include_str!~.
+
+[[https://github.com/liblouis/louis-rs/issues/61][Issue #61]] has the proposal and the figures.
+
 *** In the browser
 
 Not decided here. A build of ~louis-rs~ for WebAssembly in a
@@ -450,9 +484,8 @@ of its own.
   the tables change.
 - A runtime dependency on a decompressor in ~louis-tables~ (for
   example ~miniz_oxide~, pure Rust).
-- The whole set goes into every binary that uses the crate. A way to
-  pick tables at build time, by feature or by filter as chrono-tz does,
-  is left until someone needs it.
+- Until features per language come (above), the whole set goes into
+  every binary that uses the crate.
 - Until liblouis is retired the tables exist twice, in liblouis and in
   the crate's sync copy.
 - Table authors, most of whom do not write Rust, work in a Rust
