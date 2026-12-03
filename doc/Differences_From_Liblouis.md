@@ -177,6 +177,21 @@ with `negating a string or dots of more than one character is not supported`, na
 the line. If a table needs it, it can be supported by spelling it out as alternatives
 (`!"abc"` is `[^a].. | a[^b]. | ab[^c]`), see the ADR.
 
+## A negated test in a `context` rule takes one character backward too
+
+liblouis's manual says of `!` in a test: "`!$d` is true only if the character is NOT a
+digit", a test on one character, as `[^0-9]` in a regular expression. louis-rs does
+that in both directions. Back-translating, liblouis instead lets a negated attribute
+test succeed without taking a cell, so the cell after it is translated by its own rule.
+`ru-litbrl.ctb` relies on this to end a Latin capitals sequence with `nofor context
+#5=3[!%upperlatin] *#5=0`: for `⠨⠨⠁⠃⠤⠉` liblouis gives `AB-ц`, louis-rs `AB⠤ц`, as
+the rule's `*` copies the cell it took. Most of the 22 remaining back-translation
+failures in liblouis's ru, uk and bel tests come from this.
+
+**Migration path:** none yet. The tables need to end the sequence with a rule that
+takes no cell, depending on which reading of `!` liblouis settles on
+([liblouis#2252](https://github.com/liblouis/liblouis/issues/2252)).
+
 ## No `maxOutputLength`
 
 liblouis writes into an output buffer the caller provides, and stops when it is full,
