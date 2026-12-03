@@ -96,7 +96,12 @@ impl TableContext {
                 Rule::Litdigit {
                     character, dots, ..
                 } => {
-                    character_definitions.insert(*character, &dots.to_string());
+                    // As in liblouis, `litdigit` only puts the character in a class and
+                    // doesn't define it; its definition comes from `digit`. That shows
+                    // where a character's definition is used on its own: an undefined
+                    // character comes out as "\x05be", written with the definitions of
+                    // "\", "x", "0" and so on, so Yiddish "־" is ⠳⠭⠴⠢⠃⠑, with the
+                    // `digit` dots of 0 and 5, not their `litdigit` dots ⠚⠑.
                     character_classes.insert(CharacterClass::Litdigit, *character);
                     dots_classes.insert_dots(CharacterClass::Litdigit, dots);
                 }
