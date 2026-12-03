@@ -11,7 +11,7 @@ behave the same as liblouis, and if it doesn't, that's a bug:
 
 ## How close
 
-Measured at louis-rs `130990b` against liblouis `457d5484` plus the open pull requests
+Measured at louis-rs `1824892` against liblouis `de59b546` plus the open pull requests
 [#2176](https://github.com/liblouis/liblouis/pull/2176),
 [#2190](https://github.com/liblouis/liblouis/pull/2190),
 [#2194](https://github.com/liblouis/liblouis/pull/2194),
@@ -23,15 +23,19 @@ Measured at louis-rs `130990b` against liblouis `457d5484` plus the open pull re
 
 |                                |                |
 |--------------------------------|----------------|
-| Assertions run                 | 2 241 642      |
+| Assertions run                 | 2 242 320      |
 | Pass                           | **99.4%**      |
-| Fail                           | 523 (0.02%)    |
+| Fail                           | 482 (0.02%)    |
 | Expected failure               | 0.5%           |
+| Skipped                        | 2 323          |
 | Tables that compile            | all            |
 
 Forward and backward combined. "Expected failure" means tests liblouis itself marks as
-failing (`xfail`), and louis-rs fails them too. Going the other way, 31 tests that
-liblouis marks as failing pass in louis-rs, spread over 16 files.
+failing (`xfail`), and louis-rs fails them too. Going the other way, 29 tests that
+liblouis marks as failing pass in louis-rs, spread over 15 files. "Skipped" are tests
+louis-rs doesn't run, outside the other figures: the `display`, `hyphenate` and
+`hyphenateBraille` test modes, and the tests of liblouis's output buffer
+(`maxOutputLength`).
 
 Reproduce the assertion figures with the following. liblouis generates
 `nl-NL-g0.utb` and `nl-chardefs.uti` from their `.in` files with m4 when it builds, so
@@ -63,7 +67,8 @@ liblouis can't compile them on their own either.
 
 Some differences are decisions rather than gaps: table lookup through
 `LOUIS_TABLE_PATH`, display tables that must be named explicitly, `$w`–`$z`
-attributes, `_N` only before or after the tests it steps over, backward word emphasis
+attributes, `_N` only before or after the tests it steps over, a negated `context` test
+that takes its character backward too, no `maxOutputLength`, backward word emphasis
 that stops before the space, and the six unimplemented opcodes. They're collected in
 [Differences_From_Liblouis.md](Differences_From_Liblouis.md), each with a migration path.
 
@@ -78,7 +83,7 @@ what BRLTTY and TalkBack need; its README lists what is missing.
 |-------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | `lou_translate`, `lou_translateString`                | `Translator::translate_with_options`, or `translate` for just the output                      |
 | `lou_backTranslate`, `lou_backTranslateString`        | The same, with a `Direction::Backward` translator                                              |
-| `inputPos`, `outputPos`, `cursorPos`                  | `TranslationResult::input_positions`, `output_positions`, `cursor_position`; eight known mismatches across the whole suite |
+| `inputPos`, `outputPos`, `cursorPos`                  | `TranslationResult::input_positions`, `output_positions`, `cursor_position`; four known mismatches across the whole suite |
 | `typeform`, forward and backward                      | `Emphasis`, as spans of named classes: `TranslationOptions::with_emphasis` going in, `TranslationResult::emphasis` coming out |
 | `lou_getEmphClasses`, `lou_getTypeformForEmphClass`   | `Translator::emphasis_classes`; spans name their class, so no typeform bits are needed           |
 | `lou_compileString`                                   | `Translator::from_table_source` compiles a whole table from a string; no adding rules to a table already loaded |
@@ -103,11 +108,10 @@ counts are the `Failure` lines `check` prints for each file, rounded.
 
 | Tables                                | Failing | What goes wrong                                                                                                                                                                       |
 |---------------------------------------|--------:|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Dutch (`nl-g0`)                       |     ≈38 | A multi-word italic passage should open with ⠸⠸ once, louis-rs marks every word ⠸…⠠; a word's emphasis gets a closing ⠠ where it simply ends ("Amsterdam" gives ⠸⠨…⠍⠠ before a space); after a hyphen, emphasis and capitals aren't marked again ("Zuid-Afrika"). Indicators come out in the wrong order (⠨⠰, not ⠰⠨). |
-| Russian (`ru`)                        |     ≈24 | Generic `begmode` alphabet indicators: word tiers repeat per letter ("ВДНХ" gives ⠘⠘⠘⠺⠘⠘⠘⠙…, not ⠘⠘⠺⠙⠝⠓), and a letter after one from another alphabet gets its sign twice ("HАH" gives ⠨⠓⠘⠘⠁⠨⠓). Likely needs indication tiers unified across capitals, emphasis and modes ([ADR-0009](adr/0009-capsletter-vs-begcapsword.org)). |
+| Dutch (`nl-g0`)                       |     ≈34 | A multi-word italic passage should open with ⠸⠸ once, louis-rs marks every word ⠸…⠠; a word's emphasis gets a closing ⠠ where it simply ends ("Amsterdam" gives ⠸⠨…⠍⠠ before a space); after a hyphen, emphasis and capitals aren't marked again ("Zuid-Afrika") ([#105](https://github.com/liblouis/louis-rs/issues/105)). |
+| Russian (`ru`)                        |     ≈54 | Forward, the alphabet indicators repeat ("ВДНХ" gives ⠘⠘⠘⠺⠘⠘⠘⠙…, not ⠘⠘⠺⠙⠝⠓, and "HАH" ⠨⠓⠘⠘⠁⠨⠓): several zero-width `context` rules fire at one position, where liblouis fires one ([#107](https://github.com/liblouis/louis-rs/issues/107)). Backward, the negated `context` test that ends a sequence of capitals or Latin letters takes the cell after it, so ⠲ comes out as itself ("ВДНХ⠲"); a deliberate difference, see [liblouis#2252](https://github.com/liblouis/liblouis/issues/2252). |
 | German detailed (`de-g0-detailed`, `de-g1-detailed`), backward |      ≈8 | After a number, ⠠ is read as an apostrophe (⠼⠓⠠⠋⠁⠉⠓ gives "8'fach", not "8fach"). |
-| Punjabi (`pa`), backward              |     ≈10 | The number sign ⠼ is read as the letter ਣ, which has the same cells; liblouis takes the number sign when a digit follows.                                                             |
-| everything else                       |    ≈440 | Roughly 50 files, each with fewer than 70 failures.                                                                                                                                    |
+| everything else                       |    ≈390 | Roughly 50 files, each with fewer than 65 failures.                                                                                                                                    |
 
 **Backward translation** is where louis-rs is weakest. The word-boundary checks
 (`word_start` and friends) only work forward, and backward
@@ -117,9 +121,10 @@ counts are the `Failure` lines `check` prints for each file, rounded.
 
 About 40 blocks in liblouis's YAML files don't run, because their table or include
 can't be found, their YAML doesn't parse, or, in three of liblouis's own multipass
-tests, a `_N` steps back into a bracket. The `hyphenate`, `hyphenateBraille` and
-`display` test modes aren't run at all. Those tests report neither pass nor fail;
-the list is under "Test suite gaps" in [TODO.org](../TODO.org).
+tests, a `_N` steps back into a bracket. Those tests report neither pass nor fail;
+the list is under "Test suite gaps" in [TODO.org](../TODO.org). The `hyphenate`,
+`hyphenateBraille` and `display` test modes aren't run either; they're counted as
+skipped.
 
 ---
 
