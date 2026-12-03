@@ -342,9 +342,7 @@ impl YAMLParser {
         Ok(modes)
     }
 
-    /// A test, or `None` for one that doesn't apply to louis-rs (`maxOutputLength`,
-    /// `realInputLength`)
-    fn test(&mut self) -> Result<Option<Test>, ParseError> {
+    fn test(&mut self) -> Result<Test, ParseError> {
         self.sequence_start()?;
         // FIXME: liblouis test files use \xHHHH escape sequences inside single-quoted YAML
         // strings. Single-quoted strings are literal in standard YAML and should not be
@@ -412,28 +410,25 @@ impl YAMLParser {
             self.mapping_end()?;
         };
         self.sequence_end()?;
-        if tests_output_buffer {
-            Ok(None)
-        } else {
-            Ok(Some(Test::new(
-                input,
-                expected,
-                xfail,
-                emphasis,
-                expected_emphasis,
-                input_pos,
-                output_pos,
-                cursor_pos,
-                modes,
-            )))
-        }
+        Ok(Test::new(
+            input,
+            expected,
+            xfail,
+            emphasis,
+            expected_emphasis,
+            input_pos,
+            output_pos,
+            cursor_pos,
+            modes,
+            tests_output_buffer,
+        ))
     }
 
     fn tests(&mut self) -> Result<Vec<Test>, ParseError> {
         let mut tests: Vec<Test> = Vec::new();
         self.sequence_start()?;
         while let Some(Ok((Event::SequenceStart(..), _))) = self.events.peek() {
-            tests.extend(self.test()?);
+            tests.push(self.test()?);
         }
         self.sequence_end()?;
         Ok(tests)
@@ -621,14 +616,14 @@ mod tests {
             "{AB_TABLE}tests:\n  - [ab, ⠁⠃]\n  - - ab\n    - ⠁\n    - maxOutputLength: 1\n      realInputLength: 1\n"
         );
         let results = run("output_length", &yaml).unwrap();
-        assert_eq!(results.len(), 1);
         assert!(results[0].is_success());
+        assert!(results[1].is_skipped());
     }
 
     #[test]
     fn input_length_tests_are_skipped() {
         let yaml = format!("{AB_TABLE}tests:\n  - - ab\n    - ⠁\n    - realInputLength: 1\n");
-        assert!(run("input_length", &yaml).unwrap().is_empty());
+        assert!(run("input_length", &yaml).unwrap()[0].is_skipped());
     }
 
     #[test]

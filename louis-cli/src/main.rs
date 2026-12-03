@@ -324,6 +324,7 @@ struct YAMLTestResult {
     unexpected_successes: usize,
     #[tabled(rename = "Position\nMismatches")]
     position_mismatches: usize,
+    skipped: usize,
 }
 
 fn percent(n: usize, total: usize) -> f64 {
@@ -333,23 +334,21 @@ fn percent(n: usize, total: usize) -> f64 {
 impl YAMLTestResult {
     /// A count as a percentage of the tests
     fn display_percent(n: &usize, result: &Self) -> String {
+        if result.tests == 0 {
+            // a file whose tests were all skipped
+            return "-".to_string();
+        }
         format!("{:.1}%", percent(*n, result.tests))
     }
-    fn update(
-        &mut self,
-        tests: usize,
-        successes: usize,
-        failures: usize,
-        expected_failures: usize,
-        unexpected_successes: usize,
-        position_mismatches: usize,
-    ) {
-        self.tests += tests;
-        self.successes += successes;
-        self.failures += failures;
-        self.expected_failures += expected_failures;
-        self.unexpected_successes += unexpected_successes;
-        self.position_mismatches += position_mismatches;
+    /// Adds the counts of `other` to these
+    fn add(&mut self, other: &Self) {
+        self.tests += other.tests;
+        self.successes += other.successes;
+        self.failures += other.failures;
+        self.expected_failures += other.expected_failures;
+        self.unexpected_successes += other.unexpected_successes;
+        self.position_mismatches += other.position_mismatches;
+        self.skipped += other.skipped;
     }
 }
 
@@ -380,7 +379,12 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
                 // a block that never ran is not a test, so it stays out of the
                 // denominator of the success/failure percentages; it is reported
                 // on stderr instead
-                let tests = test_results.iter().filter(|r| !r.is_error()).count();
+                // nor is a skipped test, which is counted in its own column
+                let tests = test_results
+                    .iter()
+                    .filter(|r| !r.is_error() && !r.is_skipped())
+                    .count();
+                let skipped = test_results.iter().filter(|r| r.is_skipped()).count();
                 let successes = test_results.iter().filter(|r| r.is_success()).count();
                 let failures = test_results
                     .iter()
@@ -398,15 +402,7 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
                     .iter()
                     .filter(|r| r.is_position_failure())
                     .count();
-                total.update(
-                    tests,
-                    successes,
-                    failures,
-                    expected_failures,
-                    unexpected_successes,
-                    position_mismatches,
-                );
-                yaml_results.push(YAMLTestResult {
+                let result = YAMLTestResult {
                     yaml_file: path
                         .file_name()
                         .map_or("".to_string(), |f| f.to_string_lossy().into_owned()),
@@ -416,7 +412,10 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
                     expected_failures,
                     unexpected_successes,
                     position_mismatches,
-                });
+                    skipped,
+                };
+                total.add(&result);
+                yaml_results.push(result);
                 // A block that never ran is a problem with the table or the test
                 // file, not a translation failure, so it goes to stderr with the
                 // file that caused it -- and is counted in its own column, since
@@ -428,7 +427,7 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
                 }
                 if !summary {
                     for res in &test_results {
-                        if !res.is_success() && !res.is_error() {
+                        if !res.is_success() && !res.is_error() && !res.is_skipped() {
                             println!("{:?}", res);
                         }
                     }

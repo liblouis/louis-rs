@@ -82,6 +82,9 @@ pub enum TestResult {
         input: String,
         direction: Direction,
     },
+    /// A test louis-rs doesn't run: a testmode it doesn't implement, or one that tests
+    /// liblouis's caller-provided output buffer (`maxOutputLength`, `realInputLength`)
+    Skipped,
     /// A `tests:` block that could not be run at all, because its table failed
     /// to load or compile. Recorded per block so that one unusable table does
     /// not discard every other block in the same file.
@@ -109,6 +112,9 @@ impl TestResult {
     }
     pub fn is_error(&self) -> bool {
         matches!(self, TestResult::Error(_))
+    }
+    pub fn is_skipped(&self) -> bool {
+        matches!(self, TestResult::Skipped)
     }
 }
 
@@ -294,7 +300,12 @@ impl<'a> TestMatrix<'a> {
                     }
                 }
             }
-            _ => (), // FIXME: not yet implemented
+            // not implemented
+            TestMode::Display | TestMode::Hyphenate | TestMode::HyphenateBraille => {
+                for _ in self.tables {
+                    results.extend(self.tests.iter().map(|_| TestResult::Skipped));
+                }
+            }
         }
         Ok(results)
     }
@@ -391,10 +402,15 @@ pub struct Test {
     output_pos: Vec<usize>,
     cursor_pos: Option<CursorPosition>,
     modes: TranslationModes,
+    /// Whether the test doesn't apply to louis-rs, see [`TestResult::Skipped`]
+    skipped: bool,
 }
 
 impl Test {
     fn check(&self, table: &TranslationPipeline, direction: Direction) -> TestResult {
+        if self.skipped {
+            return TestResult::Skipped;
+        }
         let mut options = TranslationOptions::default()
             .with_modes(self.modes)
             .with_emphasis(self.emphasis.clone());
@@ -494,6 +510,7 @@ impl Test {
         output_pos: Vec<usize>,
         cursor_pos: Option<CursorPosition>,
         modes: TranslationModes,
+        skipped: bool,
     ) -> Self {
         Test {
             input,
@@ -505,6 +522,7 @@ impl Test {
             output_pos,
             cursor_pos,
             modes,
+            skipped,
         }
     }
 
@@ -563,6 +581,7 @@ mod tests {
             output_pos,
             cursor_pos,
             TranslationModes::empty(),
+            false,
         )
     }
 
