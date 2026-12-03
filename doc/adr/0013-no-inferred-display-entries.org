@@ -47,5 +47,6 @@ key names a display table. In some files the inline table has
 none and liblouis takes the character definitions
 (~squash_space.yaml~, ~mixed-case.yaml~, ~multipass-negation.yaml~,
 ~multipass.yaml~, ~issue-615.yaml~, ~input-length.yaml~,
-~issue-479.yaml~, ~pass0_typebuf.yaml~). Both need another YAML change
-like #2216.
+~issue-479.yaml~, ~pass0_typebuf.yaml~). #2255 adds ~display:~ keys
+to all of them except ~pass0_typebuf.yaml~, whose one failure is not
+about the display.
