@@ -1,0 +1,393 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* DRAFT ADR-0030: The LGPL and statically linked Rust code, and whether louis-rs can change its licence
+- Deciders :: CE
+- Date :: [2026-12-03 Thu]
+
+Technical Story: [[https://github.com/liblouis/louis-rs/issues/14][issue #14]] (Consider relicensing crate)
+
+** Context and Problem Statement
+
+louis-rs, the ~louis~ CLI and ~louis-capi~ are licensed
+~LGPL-2.1-or-later~, the licence of liblouis. The LGPL was written for
+C, where a library is usually distributed as a shared object and an
+application links it at run time. Cargo instead compiles every
+dependency into the final binary. This ADR records what the LGPL
+requires of a program that links louis-rs that way, whether that
+requirement can be met in Rust, and what it would take to move louis-rs
+to a licence that does not raise the question.
+
+*** What the LGPL requires
+
+The LGPL does not distinguish between static and dynamic linking as
+such. It requires that the recipient of a combined work can replace the
+library with a modified version and obtain a working program again:
+
+- LGPL-2.1 §6 allows distributing a work that uses the library under
+  terms of one's choice, provided one of these holds: (a) the work is
+  accompanied by its object code or source, so that the user can relink
+  it with a modified library, or (b) the library is used through "a
+  suitable shared library mechanism", one that uses a copy already on
+  the user's system and works with a modified, interface-compatible
+  version.
+- LGPL-2.1 §5 exempts object code that takes from the library only
+  "numerical parameters, data structure layouts and accessors, and small
+  macros and small inline functions (ten lines or less in length)".
+- LGPL-3.0 §4(d) offers the same two alternatives, and §3 the same
+  ten-line limit for code from header files.
+- The GNU GPL FAQ states that a program statically linked with an LGPL
+  library must be provided in object form, so that the user can modify
+  the library and relink.
+
+*** Why this is hard in Rust
+
+1. Monomorphization. A generic function or type of the library
+   (~impl Trait~ arguments, iterators, closures, ~Vec<T>~ of a library
+   type) is compiled into the caller's object code, once per concrete
+   type the caller uses. Replacing the library's object files does not
+   replace those instances, and they are not limited to ten lines.
+   Cross-crate ~#[inline]~ and LTO have the same effect. This applies
+   only to generic and inlined code; a non-generic API avoids most of
+   it.
+2. No stable ABI. A Rust ~dylib~ works only with the exact compiler
+   version that built it, so it is hardly "a suitable shared library
+   mechanism" under §6(b). Shipping ~.rlib~ files for relinking under
+   §6(a) ties the user to the same ~rustc~ and exposes metadata about
+   the application's own code that rlibs carry for inlining and
+   generics.
+3. Static linking is the default. With an ordinary ~cargo build~, §6(a)
+   is the only route, and points 1 and 2 make it impractical.
+
+C++ templates and inline functions raise the same question, so it is not
+specific to Rust; it is merely the normal case in Rust.
+
+*** Who is affected
+
+- A program whose source is available, under any licence, is not
+  affected in practice: its source and ~Cargo.lock~ let anyone rebuild
+  it against a modified louis-rs, which is more than relinking. §6(a)
+  accepts the work "as object code and/or source code", and the program
+  itself need not be under the LGPL: a licence such as MIT permits
+  modification and reverse engineering, as §6 requires of the terms of
+  the combined work. What remains is a notice that louis-rs is used, a
+  copy of the LGPL and access to the louis-rs source. Leonard de Ruijter
+  set this out in [[https://github.com/liblouis/louis-rs/issues/14][issue #14]], and the requester, Paperback (MIT), agreed
+  that it can link louis-rs statically.
+- The same holds in the iOS App Store and Google Play, as the thread in
+  issue #14 concluded. LGPL-2.1 has no installation requirement; a user
+  can build the program with a modified louis-rs and install it with a
+  free Apple ID. Apple's standard EULA exempts restrictions that "the
+  licensing terms governing use of any open-sourced components" do not
+  permit, and App Store Connect accepts a custom licence agreement in
+  its place.
+- A program distributed only as a binary, proprietary or otherwise, has
+  no practical way to comply when it links the ~louis~ crate. In issue
+  #14 the author of a closed-source Rust application reported staying
+  with liblouis for this reason, and asked for a crate that wraps a
+  dynamically linked louis-rs in a Rust interface.
+- ~louis-capi~ as a ~cdylib~ with a C ABI ([[file:0023-c-api.org][ADR-0023]]) is a shared library
+  mechanism in the sense of §6(b), and is the compliant route for such
+  programs today. Its ~staticlib~ puts a C program in the same position
+  as a Rust program linking the crate.
+
+There is no court decision or FSF statement specific to Rust. The
+analysis rests on the licence texts and the GNU FAQ; the Rust-specific
+points come from community and distribution discussions (see Links).
+
+** Prerequisites for any change of licence
+
+Any option other than the status quo changes the licence of existing
+code. That requires that the code is not a derivative of liblouis and
+that every copyright holder agrees.
+
+*** Relation to liblouis
+
+louis-rs is a reimplementation, not a port: it uses different data
+structures and algorithms ([[file:../Architecture.md][Architecture.md]]). It was not written in a
+clean room, however. The liblouis C sources were read, by the author's
+coding assistant if not by the author, and several parts deliberately
+mirror the behaviour of specific C functions (for example
+~markSyllables~ and ~validMatch~ for ~syllable~, and the C chain order
+in indication handling).
+
+- Copyright protects expression, not function. The EU Software
+  Directive (2009/24/EC, Art. 1(2)) excludes ideas and principles, and
+  the CJEU held in /SAS Institute v World Programming/ (C-406/10, 2012)
+  that the functionality of a program, its programming language and its
+  data file formats are not protected. In the US, 17 U.S.C. §102(b)
+  excludes methods of operation, and /Google v. Oracle/ (2021) found
+  reimplementing an API to be fair use. Matching liblouis's behaviour,
+  table format, opcode semantics and test results is therefore not
+  copying.
+- A clean room is a means of proving that no expression was copied, not
+  a legal requirement. Without one, the question is whether copied
+  expression is actually present.
+- Translating C code line by line into Rust would create a derivative
+  work. Code that turns out to be such a translation has to be rewritten
+  before the licence can change.
+
+*** Audit of 2026-12-03
+
+The Rust sources of the library and the CLI (~src/~,
+~louis-cli/src/~) were compared against the liblouis C sources
+(~liblouis/*.[ch]~, ~tools/*.c~) at the liblouis commit checked out on
+that date.
+
+Method:
+
+- Identifiers: every identifier of six or more characters in the C
+  code, converted to snake case, against the identifiers in the Rust
+  code. 37 are shared, all of them domain vocabulary (~cursor_position~,
+  ~display_table~, ~word_start~, ~is_end_word~) or names the YAML test
+  format dictates.
+- Comments and string literals: shared runs of six words. The only
+  matches are the list of mode indicator opcode names, which the table
+  format dictates, and phrases such as "in the middle of a word".
+- Structure: the modules most likely to have followed the C closely
+  were read side by side with their C counterparts, looking for the
+  same control flow, sequence of conditions, local variables, helper
+  decomposition, constants and comments. There is no reliable
+  similarity tool across C and Rust, so this step rests on judgement,
+  made by AI reviewers, not on a tool.
+
+Results:
+
+| Rust                                                        | C                                                                                 | Verdict                                                                 |
+|-------------------------------------------------------------+-----------------------------------------------------------------------------------+-------------------------------------------------------------------------|
+| ~hyphenation.rs~                                            | ~compileHyphenation~, ~hyphenateWord~                                             | Independent: a hash map of patterns, not a state machine                |
+| Syllables (~TypeConstrainer~, ~HyphenationConstrainer~)      | ~markSyllables~, ~validMatch~, ~syllableBreak~                                    | Same behaviour, different structure: precomputed constraint arrays      |
+| ~metadata.rs~                                               | ~metadata.c~                                                                      | Independent: 176 lines against 1277, exact matching only                |
+| ~parser.rs~, ~parser/~                                      | ~compileRule~, ~parseChars~, ~parseDots~, ~includeFile~                           | Independent: recursive descent into typed rules                         |
+| ~parser/multipass/~, ~context_pattern.rs~                   | ~compilePassOpcode~, ~passDoTest~, ~passDoAction~                                 | Independent: a typed tree compiled to the regexp VM                     |
+| ~match_rule.rs~, ~match_pattern.rs~, ~regexp.rs~            | ~pattern.c~                                                                       | Independent: a Pike VM, not a backtracking matcher over linked nodes    |
+| Forward emphasis and capitals (~emphasis.rs~, ~class_indicator.rs~) | ~resolveEmphasis*~, ~markEmphases~                                         | Independent: precomputed word runs                                      |
+| ~lettersign.rs~, ~numeric.rs~                               | ~insertLetterSign~, ~checkNumericMode~                                            | Same behaviour, different structure; the conditions are the rule itself |
+| ~beg_word.rs~, ~end_word.rs~                                | ~isBegWord~, ~isEndWord~                                                          | Same behaviour; ~end_word.rs~ builds sets at compile time               |
+| ~table/primary.rs~, ~translation.rs~, ~position_constraints.rs~, ~pipeline.rs~ | ~translateString~, ~for_selectRule~, ~backTranslateString~      | Same behaviour, different structure: trie, constrainers and ~Rank~      |
+| ~louis-cli/src/yaml.rs~, ~test.rs~                          | ~lou_checkyaml.c~, ~brl_checks.c~                                                 | Same behaviour, different structure                                     |
+| ~uppercase.rs:183-260~ (~BackwardCaps::apply~)              | ~lou_backTranslateString.c~ 1043-1056 (~putchars~), 1286-1292, 1312-1362          | Partly translated                                                       |
+
+Details:
+
+- ~BackwardCaps::apply~ follows the C logic closely. ~CapsWord::Off~,
+  ~Started~ and ~Running~ are the values 0, 1 and 2 of ~allUpper~;
+  ~next_upper~ and ~passage~ are ~nextUpper~ and ~allUpperPhrase~. The
+  state change before each rule follows lines 1286-1292 condition for
+  condition, each capitals opcode sets the state the C ~switch~ sets,
+  and the loop that ends a capitalized word within one rule's output
+  follows ~putchars~. The ~Endcapsphrase~ ~before~ case was added five
+  days after the C commit that introduced it, with its comment
+  reworded. The Rust runs as a pass over chosen translations and takes
+  its character sets from the table's classes, but the control logic is
+  the C logic. By ~git blame~, the C lines are by Anthony Tibbs, Bert
+  Frees, Christian Egli, Bue Vester-Andersen and Eitan Isaacson. About
+  80 lines.
+- Borderline, not counted as translated: the prepunc and postpunc scan
+  (~position_constraints.rs:425-449~, ~lou_translateString.c~
+  2226-2257) and the repeated word search (~position_constraints.rs:578-596~,
+  1849-1880) have the same sequence of conditions as the C. The first
+  reproduces a C quirk on purpose and says so. Both are about 20 lines
+  and amount to the definition of the rule.
+- Comments citing C functions (~notOperator~ and ~_lou_pattern_reverse~
+  in ~regexp.rs~, ~validMatch~, ~back_setBefore~, ~itsANumber~ and
+  others) explain which behaviour is matched; the code under them has
+  no C counterpart. Citing the manual instead would be the more
+  cautious wording.
+
+Conclusion: apart from ~BackwardCaps::apply~, louis-rs reproduces the
+behaviour of liblouis without its expression. ~BackwardCaps::apply~
+has to be rewritten from the documented behaviour of the capitals
+indicators, with a state model of its own, before the licence can
+change. Counsel may want a human spot check of the comparison.
+
+*** Copyright holders
+
+There is no contributor licence agreement, so each contributor holds
+the copyright in their own changes. By ~git log~ on ~src/~ and
+~louis-cli/src/~, Christian Egli wrote 813 commits; Quin Gillespie 28,
+Leonard de Ruijter 6, and suidpit and Sinkleberg one each. Other files
+of the repository have commits by further people. Each has to agree in
+writing, or their changes have to be rewritten or removed. ~louis-capi~
+has a single author.
+
+*** Employer
+
+Under Swiss copyright law (URG Art. 17), the employer alone may
+exercise the exclusive rights to a computer program written in the
+course of employment and in fulfilment of contractual duties. To the
+extent that louis-rs was written that way, the employer, not the
+author, holds the rights a change of licence or a commercial licence
+needs. Whether that is the case depends on the employment contract and
+on how the work was done; it has to be settled before any option other
+than the status quo, and the employer's agreement obtained where it
+applies. The same holds for any other contributor who wrote their part
+as an employee.
+
+*** Code written with an assistant
+
+Much of the code was written with a coding assistant. The US Copyright
+Office's report on copyrightability (Part 2, 2025) holds that material
+generated by AI without sufficient human control is not protected,
+while human selection, arrangement and modification is. This limits
+what any licence of louis-rs can cover, but gives no one else a claim
+to the code, and so does not stand in the way of a change. The relevant
+risk is the one above: assistant output that reproduces liblouis code.
+
+*** What does not change
+
+- Released versions stay under ~LGPL-2.1-or-later~. A new licence
+  applies from the version that adopts it.
+- The liblouis tables keep their licences: most are LGPL-2.1-or-later,
+  ten are LGPL-3.0-or-later (~Es-Es-G0.utb~, ~et-g0.utb~,
+  ~is-chardefs6.cti~, ~is-chardefs8.cti~, ~pt-pt-g2.ctb~, ~sr-Cyrl.ctb~,
+  ~sr-common.cti~, ~sr-cyrletters.cti~, ~sr-g1.ctb~,
+  ~sr-latletters.cti~). louis-rs bundles none today. A
+  ~louis-tables~ crate ([[file:0029-shipping-tables.org][ADR-0029]]) would carry their licence; the two
+  crates do not depend on each other. Should the tables move into the
+  louis-rs repository when liblouis is retired, the repository would
+  carry two licences, one for the code and one for the tables.
+
+** Decision Drivers
+
+- Rust programs, including binary-only ones, should be able to link
+  louis-rs the way Cargo builds by default, without a compliance
+  question they cannot answer.
+- Changes to louis-rs itself should stay free software, as liblouis's
+  have.
+- The liblouis community, whose work louis-rs reimplements and whose
+  users it means to take over, should not see the change as taking the
+  project private.
+- Compatibility with the LGPL tables and with GPL applications such as
+  NVDA, Orca and BRLTTY.
+- A licence that is widely known, has an SPDX identifier and needs no
+  explanation for ~cargo deny~ or distribution packagers.
+
+** Considered Options
+
+1. Keep ~LGPL-2.1-or-later~ and document ~louis-capi~'s ~cdylib~ as the
+   route for binary-only programs, including through a Rust crate over
+   the C API that anyone can write.
+2. Keep the LGPL and add a static linking exception.
+3. Relicense to MPL-2.0.
+4. Relicense to a permissive licence (~MIT OR Apache-2.0~).
+5. Dual licensing: the LGPL, plus a commercial licence on request.
+
+** Decision Outcome
+
+Undecided. Options 2 to 5 depend on the prerequisites above. Next
+steps, in order:
+
+1. Rewrite ~BackwardCaps::apply~, the one block the audit of 2026-12-03
+   found partly translated.
+2. Ask each contributor, in one GitHub issue, to agree to the change.
+3. Inform the liblouis maintainers and ask the main authors of liblouis
+   for a statement of no objection. It is not required if the audit is
+   clean, but it is the strongest assurance available.
+4. Have the result reviewed by counsel. The question was put to the
+   Software Freedom Conservancy in the course of [[https://github.com/liblouis/louis-rs/issues/14][issue #14]], and an
+   answer from its lawyer is pending; it may also cover whether the
+   anti-tivoization terms of LGPL-3.0 reach the LGPL-3.0 tables when an
+   app store application loads them at run time.
+
+** Pros and Cons of the Options
+
+*** 1. Keep ~LGPL-2.1-or-later~
+
+A binary-only Rust program does not have to call the C API itself. A
+crate that loads ~louis-capi~'s ~cdylib~ and offers a safe Rust
+interface over it keeps the ~unsafe~ FFI in one place and links
+louis-rs through a shared library mechanism, §6(b). The author of a
+closed-source Rust application asked for such a crate in [[https://github.com/liblouis/louis-rs/issues/14#issuecomment-7311562598][issue #14]].
+~louis-capi~ is published, so a user who needs the crate can write and
+maintain it; it does not have to come from the louis-rs project.
+Should the licence change later, such a crate can switch to linking
+louis-rs statically without changing its interface.
+
+- Good, because nothing has to be audited or agreed.
+- Good, because it matches liblouis, so nobody has to evaluate a new
+  licence.
+- Good, because ~louis-capi~'s ~cdylib~ already offers a compliant
+  route.
+- Good, because a Rust crate over the C API gives binary-only Rust
+  programs a safe interface without work from the louis-rs project.
+- Bad, because a binary-only Rust program cannot link the ~louis~ crate
+  in practice; it has to go through the C API, or a crate over it, with
+  a narrower interface than the Rust API and a native library to ship
+  on every platform.
+- Bad, because ~louis-capi~'s ~staticlib~ invites a use that does not
+  comply, unless its documentation says so.
+
+*** 2. LGPL with a static linking exception
+
+The exception allows distributing a statically linked combined work
+without the relinking obligation, while changes to the library itself
+stay under the LGPL. Precedents: ~LGPL-2.1-only WITH
+OCaml-LGPL-linking-exception~ (OCaml), ~LGPL-3.0-linking-exception~,
+and the wxWindows Library Licence.
+
+- Good, because it keeps the licence of liblouis and only removes the
+  obstacle in question.
+- Good, because the exceptions are on the SPDX list.
+- Bad, because it needs the same prerequisites as a full relicensing.
+- Bad, because an exception is less familiar than a plain licence and
+  some tools and reviewers handle ~WITH~ expressions poorly.
+- Bad, because the existing exceptions were written for LGPL-3.0 or for
+  OCaml; one would have to be chosen or adapted carefully.
+
+*** 3. MPL-2.0
+
+File-level copyleft: changes to the files of louis-rs stay under the
+MPL; the larger work that uses them can be under any licence, statically
+linked or not.
+
+- Good, because it solves the linking question without an exception.
+- Good, because it is the licence most often recommended for exactly
+  this situation in Rust, and is common on crates.io.
+- Good, because §3.3 makes it compatible with the GPL and LGPL, so GPL
+  applications and the LGPL tables can be combined with it.
+- Bad, because changes now need only stay open at the file level, which
+  is weaker than the LGPL's library-level copyleft.
+- Bad, because it is a different licence from liblouis's, which needs
+  explaining to the liblouis community.
+
+*** 4. ~MIT OR Apache-2.0~
+
+- Good, because it is the Rust ecosystem default and raises no question
+  for any user.
+- Bad, because it drops copyleft entirely: changes to louis-rs need not
+  be published.
+- Bad, because it is the largest departure from liblouis, and the
+  hardest to justify to its contributors.
+
+*** 5. Dual licensing
+
+- Good, because the free licence stays as it is, and binary-only users
+  have a way in.
+- Bad, because it requires the copyright of all contributions, and the
+  employer's where it applies, to be
+  held or licensed by one party, which means a CLA from now on, on top
+  of the prerequisites.
+- Bad, because someone has to grant, administer and possibly enforce
+  the commercial licence.
+
+** Links
+
+- [[https://github.com/liblouis/louis-rs/issues/14][louis-rs issue #14: Consider relicensing crate]]
+- [[https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html][GNU LGPL v2.1]] (§5, §6)
+- [[https://www.gnu.org/licenses/lgpl-3.0.html][GNU LGPL v3]] (§3, §4)
+- [[https://www.gnu.org/licenses/gpl-faq.html#LGPLStaticVsDynamic][GNU GPL FAQ: LGPL and static vs dynamic linking]]
+- [[https://spdx.org/licenses/LGPL-3.0-linking-exception.html][SPDX: LGPL-3.0-linking-exception]]
+- [[https://spdx.org/licenses/OCaml-LGPL-linking-exception.html][SPDX: OCaml-LGPL-linking-exception]]
+- [[https://www.mozilla.org/en-US/MPL/2.0/FAQ/][Mozilla MPL 2.0 FAQ]]
+- [[https://eur-lex.europa.eu/eli/dir/2009/24/oj][Directive 2009/24/EC on the legal protection of computer programs]]
+- [[https://curia.europa.eu/juris/liste.jsf?num=C-406/10][CJEU C-406/10, SAS Institute v World Programming]]
+- [[https://www.copyright.gov/ai/][US Copyright Office: Copyright and Artificial Intelligence]]
+- [[https://internals.rust-lang.org/t/cargo-build-certain-dependencies-as-dylibs/4586][Rust internals: building certain dependencies as dylibs]] (LGPL,
+  inlining, rlibs, ABI)
+- [[https://users.rust-lang.org/t/crate-organization-and-metadata-for-bindings-to-an-lgpl-library/40523][users.rust-lang.org: bindings to an LGPL library]]
+- [[https://lists.freedesktop.org/archives/pulseaudio-discuss/2019-August/031348.html][pulseaudio-discuss: Rust binding licensing]]
+- [[https://mail.kde.org/pipermail/kde-core-devel/2024-November/092354.html][kde-core-devel: licensing for cxx-kde-frameworks]] (MPL-2.0)
+- [[https://lwn.net/Articles/1011697/][LWN comment on monomorphization and a stable Rust ABI]]
+- Relates to [[file:0023-c-api.org][ADR-0023]] (the C API) and [[file:0029-shipping-tables.org][ADR-0029]] (the tables crate)
