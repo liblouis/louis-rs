@@ -48,7 +48,12 @@ The numbers, for liblouis at ed4d873d (after 3.39.0):
 - 20 of them are ~.dic~ files. 4 are included by tables for ~nocross~;
   the 16 ~hyph_*.dic~ are included by no table and serve ~lou_hyphenate~
   only, which louis-rs does not have ([[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]]).
-- All tables are LGPL-2.1, like louis-rs. The Creative Commons notices
+- Most tables are LGPL-2.1-or-later, like louis-rs. Ten are
+  LGPL-3.0-or-later: ~Es-Es-G0.utb~, ~et-g0.utb~, ~is-chardefs6.cti~,
+  ~is-chardefs8.cti~, ~pt-pt-g2.ctb~, ~sr-Cyrl.ctb~, ~sr-common.cti~,
+  ~sr-cyrletters.cti~, ~sr-g1.ctb~ and ~sr-latletters.cti~. A crate
+  that ships all of them declares
+  ~LGPL-2.1-or-later AND LGPL-3.0-or-later~. The Creative Commons notices
   in ~IPA.utb~ and ~IPA-unicode-range.uti~ credit the source of the
   data, not the tables' licence.
 - 257 commits touched ~tables/~ in the last twelve months; liblouis
