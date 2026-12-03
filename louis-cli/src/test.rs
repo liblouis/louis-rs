@@ -391,8 +391,6 @@ pub struct Test {
     output_pos: Vec<usize>,
     cursor_pos: Option<CursorPosition>,
     modes: TranslationModes,
-    max_output_length: Option<usize>,
-    real_input_length: Option<usize>,
 }
 
 impl Test {
@@ -496,8 +494,6 @@ impl Test {
         output_pos: Vec<usize>,
         cursor_pos: Option<CursorPosition>,
         modes: TranslationModes,
-        max_output_length: Option<usize>,
-        real_input_length: Option<usize>,
     ) -> Self {
         Test {
             input,
@@ -509,8 +505,6 @@ impl Test {
             output_pos,
             cursor_pos,
             modes,
-            max_output_length,
-            real_input_length,
         }
     }
 
@@ -569,8 +563,6 @@ mod tests {
             output_pos,
             cursor_pos,
             TranslationModes::empty(),
-            None,
-            None,
         )
     }
 

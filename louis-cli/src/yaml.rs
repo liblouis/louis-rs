@@ -342,7 +342,9 @@ impl YAMLParser {
         Ok(modes)
     }
 
-    fn test(&mut self) -> Result<Test, ParseError> {
+    /// A test, or `None` for one that doesn't apply to louis-rs (`maxOutputLength`,
+    /// `realInputLength`)
+    fn test(&mut self) -> Result<Option<Test>, ParseError> {
         self.sequence_start()?;
         // FIXME: liblouis test files use \xHHHH escape sequences inside single-quoted YAML
         // strings. Single-quoted strings are literal in standard YAML and should not be
@@ -366,8 +368,7 @@ impl YAMLParser {
         let mut output_pos: Vec<usize> = Vec::new();
         let mut cursor_pos = None;
         let mut modes = TranslationModes::empty();
-        let mut max_output_length = None;
-        let mut real_input_length = None;
+        let mut tests_output_buffer = false;
         if let Some(Ok((Event::MappingStart(..), _))) = self.events.peek() {
             self.mapping_start()?;
             while let Some(Ok((Event::Scalar(..), _))) = self.events.peek() {
@@ -395,13 +396,13 @@ impl YAMLParser {
                     "mode" => {
                         modes = self.translation_modes()?;
                     }
-                    "maxOutputLength" => {
-                        let length = self.usize_value()?;
-                        max_output_length = Some(length);
-                    }
-                    "realInputLength" => {
-                        let length = self.usize_value()?;
-                        real_input_length = Some(length);
+                    // liblouis writes into a buffer the caller provides, and these test
+                    // that it stops at the buffer's end and how much input it used; a Rust
+                    // caller gets a `String` that grows, so the test does not apply
+                    // (Differences_From_Liblouis.md)
+                    "maxOutputLength" | "realInputLength" => {
+                        self.usize_value()?;
+                        tests_output_buffer = true;
                     }
                     _ => {
                         return Err(ParseError::InvalidToken(value));
@@ -411,26 +412,28 @@ impl YAMLParser {
             self.mapping_end()?;
         };
         self.sequence_end()?;
-        Ok(Test::new(
-            input,
-            expected,
-            xfail,
-            emphasis,
-            expected_emphasis,
-            input_pos,
-            output_pos,
-            cursor_pos,
-            modes,
-            max_output_length,
-            real_input_length,
-        ))
+        if tests_output_buffer {
+            Ok(None)
+        } else {
+            Ok(Some(Test::new(
+                input,
+                expected,
+                xfail,
+                emphasis,
+                expected_emphasis,
+                input_pos,
+                output_pos,
+                cursor_pos,
+                modes,
+            )))
+        }
     }
 
     fn tests(&mut self) -> Result<Vec<Test>, ParseError> {
         let mut tests: Vec<Test> = Vec::new();
         self.sequence_start()?;
         while let Some(Ok((Event::SequenceStart(..), _))) = self.events.peek() {
-            tests.push(self.test()?);
+            tests.extend(self.test()?);
         }
         self.sequence_end()?;
         Ok(tests)
@@ -610,6 +613,22 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn output_length_tests_are_skipped() {
+        let yaml = format!(
+            "{AB_TABLE}tests:\n  - [ab, ⠁⠃]\n  - - ab\n    - ⠁\n    - maxOutputLength: 1\n      realInputLength: 1\n"
+        );
+        let results = run("output_length", &yaml).unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].is_success());
+    }
+
+    #[test]
+    fn input_length_tests_are_skipped() {
+        let yaml = format!("{AB_TABLE}tests:\n  - - ab\n    - ⠁\n    - realInputLength: 1\n");
+        assert!(run("input_length", &yaml).unwrap().is_empty());
     }
 
     #[test]

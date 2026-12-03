@@ -177,6 +177,16 @@ with `negating a string or dots of more than one character is not supported`, na
 the line. If a table needs it, it can be supported by spelling it out as alternatives
 (`!"abc"` is `[^a].. | a[^b]. | ab[^c]`), see the ADR.
 
+## No `maxOutputLength`
+
+liblouis writes into an output buffer the caller provides, and stops when it is full,
+reporting how much input it used. Its YAML tests check this with `maxOutputLength` and
+`realInputLength`. louis-rs returns a `String`, which grows as needed, so there is no
+buffer to overflow and no option to limit the output; `louis check` skips these tests.
+
+**Migration path:** a caller that needs a limit can truncate the output, and find the
+input consumed with the position map.
+
 ## A word's emphasis ends before the space
 
 Back-translating, an emphasis indicator for a word without an end indicator emphasizes
