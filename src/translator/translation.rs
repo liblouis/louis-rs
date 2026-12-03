@@ -443,26 +443,6 @@ pub struct ResolvedTranslation {
     origin: Option<Arc<AnchoredRule>>,
 }
 
-/// A subset of translation for which [`Hash`] and [`Eq`] is implemented
-#[derive(Debug, PartialEq, Eq, Clone, Default, Hash)]
-pub struct TranslationSubset {
-    input: String,
-    output: String,
-    length: usize,
-    weight: usize,
-}
-
-impl From<&ResolvedTranslation> for TranslationSubset {
-    fn from(translation: &ResolvedTranslation) -> Self {
-        Self {
-            input: translation.input().to_string(),
-            output: translation.output().to_string(),
-            length: translation.length(),
-            weight: translation.weight(),
-        }
-    }
-}
-
 impl ResolvedTranslation {
     /// An indication: dots from an indicator `rule`, such as a `capsletter` or `numsign`,
     /// that consume no input.

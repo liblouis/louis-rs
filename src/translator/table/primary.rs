@@ -40,7 +40,7 @@ use crate::{
         },
         standing_alone::StandingAloneScanner,
         table::TableContext,
-        translation::{TranslationSubset, TranslationTarget},
+        translation::TranslationTarget,
         trie::{Transition, Trie},
     },
 };
@@ -2231,13 +2231,15 @@ impl PrimaryTable {
         // backward, the output produced so far, kept up to date with `translations`
         let mut output = String::new();
         let mut output_from = 0;
-        let mut seen: HashSet<TranslationSubset> = HashSet::default();
         let mut char_pos: usize = 0;
         // A zero-length candidate (e.g. a zero-width `context`/`match` action) re-enters
         // the loop at the same char_pos without advancing, so indications must only be
-        // emitted the first time a given position is visited, not on every re-entry, and
-        // the zero-length rules applied (`seen`) are forgotten only on moving on.
+        // emitted the first time a given position is visited, not on every re-entry.
         let mut last_pos: Option<usize> = None;
+        // A position takes at most one insertion, a rule that consumes nothing: the
+        // best-ranked one, as for the rule that then consumes the character. Its effects
+        // apply from there on, so they cannot enable a second insertion here.
+        let mut last_insertion: Option<usize> = None;
         // A `match` rule's `pre` is a look-behind, run over the input before the cursor
         // read backwards: the end of this, see `MatchPatterns::find`.
         let reversed: String = input.chars().rev().collect();
@@ -2257,7 +2259,6 @@ impl PrimaryTable {
                 if !constraints.in_cursor_word_at(char_pos) {
                     translations.extend(indications.translations_at(char_pos));
                 }
-                seen.clear();
                 last_pos = Some(char_pos);
             }
 
@@ -2490,9 +2491,9 @@ impl PrimaryTable {
             // use the longest translation
             let candidate = candidates
                 .iter()
-                // drop translation candidates that we have applied already at this position in the
-                // input
-                .filter(|t| !seen.contains(&TranslationSubset::from(*t)))
+                // a rule that consumes nothing does not move on, so after one insertion here
+                // drop the others: they would add their output too, and could loop forever
+                .filter(|t| t.length() > 0 || last_insertion != Some(char_pos))
                 .max_by_key(|translation| translation.rank(self.direction));
             // A nocross rule wins if there is no plain candidate to beat (many, e.g.
             // liblouis' `nocross always en`, have no plain counterpart at all).
@@ -2527,9 +2528,7 @@ impl PrimaryTable {
             } else if let Some(t) = candidate {
                 let t = &self.swallow_following(t.clone(), chars.as_str(), char_pos, &constraints);
                 if t.length() == 0 {
-                    // if there is a zero-length translation candiate we run the risk of an infinite
-                    // loop, so remember the current translation so we only apply it once
-                    seen.insert(TranslationSubset::from(t));
+                    last_insertion = Some(char_pos);
                 } else {
                     // move the iterator forward by the number of characters in the translation
                     chars.nth(t.length() - 1);
@@ -3287,6 +3286,21 @@ mod tests {
             PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
                 .unwrap();
         assert_eq!(table.translate("1"), "⠁");
+    }
+
+    #[test]
+    fn one_zero_width_context_rule_per_position() {
+        // after one zero-width `context` rule no other fires until the position moves on
+        let rules = [
+            parse_rule("lowercase a 1"),
+            parse_rule("context []$l @6"),
+            parse_rule("context []$l @4"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("a"), "⠠⠁");
     }
 
     #[test]

@@ -1,11 +1,9 @@
-use crate::collections::HashSet;
-
 use crate::translator::ResolvedTranslation;
 use crate::translator::character_writer::CharacterWriter;
 use crate::translator::context_pattern::{ContextPatterns, ContextPatternsBuilder};
 use crate::translator::effect::Environment;
 use crate::translator::table::TableContext;
-use crate::translator::translation::{TranslationSubset, TranslationTarget};
+use crate::translator::translation::TranslationTarget;
 use crate::{
     Direction,
     parser::{AnchoredRule, Rule, in_definition_order},
@@ -101,29 +99,28 @@ impl MultipassTable {
         let mut env = Environment::new();
         let mut chars = input.chars();
         let reversed: String = input.chars().rev().collect();
-        let mut seen: HashSet<TranslationSubset> = HashSet::default();
+        // a position takes at most one insertion, a rule that consumes nothing
+        let mut last_insertion: Option<usize> = None;
 
         loop {
             // query the patterns for the translations that match at the cursor
-            let at_start = chars.as_str().len() == input.len();
+            let pos = input.len() - chars.as_str().len();
+            let at_start = pos == 0;
             let preceding = &reversed[chars.as_str().len()..];
             let candidates = self.translation_candidates(chars.as_str(), preceding, &env, at_start);
 
             // use the longest translation
             let candidate = candidates
                 .iter()
-                // drop translation candidates that we have applied already at this position in the
-                // input
-                .filter(|&t| !seen.contains(&TranslationSubset::from(t)))
+                // a rule that consumes nothing does not move on, so after one insertion here
+                // drop the others: they would add their output too, and could loop forever
+                .filter(|t| t.length() > 0 || last_insertion != Some(pos))
                 .cloned()
                 .max_by_key(|translation| translation.rank(self.direction));
             if let Some(t) = candidate {
                 if t.length() == 0 {
-                    // if there is a zero-length translation candiate we run the risk of an infinite
-                    // loop, so remember the current translation so we only apply it once
-                    seen.insert(TranslationSubset::from(&t));
+                    last_insertion = Some(pos);
                 } else {
-                    seen.clear();
                     // move the iterator forward by the number of characters in the translation
                     chars.nth(t.length() - 1);
                 }
@@ -138,7 +135,6 @@ impl MultipassTable {
                 }
             } else if let Some(next_char) = chars.next() {
                 // no translation rule found, just pass the character through
-                seen.clear();
                 let translation = ResolvedTranslation::new(
                     &next_char.to_string(),
                     &next_char.to_string(),

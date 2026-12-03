@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased] - ReleaseDate
 
 ### Fixed
+- A position takes at most one rule that consumes nothing, the
+  best-ranked one, in the main stage and in passes alike (#107).
 - Back-translation: a `context` rule's `*` writes the characters of the
   cells it copies, not the cells (#90).
 - A `context` rule writes an undefined character like any other
