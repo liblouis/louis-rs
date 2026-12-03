@@ -36,3 +36,16 @@ should stay separate, so the liblouis YAML tests are changed instead
 to name their display table with a ~display:~ key: [[https://github.com/liblouis/liblouis/pull/2102][liblouis #2102]]
 (three files) and [[https://github.com/liblouis/liblouis/pull/2216][liblouis #2216]] (twelve files). With [[https://github.com/liblouis/liblouis/pull/2216][#2216]], no test
 in liblouis's suite depends on the fallback any more.
+
+Update [2026-12-03 Thu]: the previous update overstates it. With
+#2216 merged, about 190 failures in 13 files still come from the
+fallback: the translation is right, but the expected text is written
+with the table's own definitions or ~display~ rules, and no ~display:~
+key names a display table. In some files the inline table has
+~display~ rules of its own (~numericmode.yaml~, ~capsword.yaml~,
+~repword.yaml~, ~nonumsign.yaml~, ~undefined.yaml~); in others there are
+none and liblouis takes the character definitions
+(~squash_space.yaml~, ~mixed-case.yaml~, ~multipass-negation.yaml~,
+~multipass.yaml~, ~issue-615.yaml~, ~input-length.yaml~,
+~issue-479.yaml~, ~pass0_typebuf.yaml~). Both need another YAML change
+like #2216.
