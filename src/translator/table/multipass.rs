@@ -136,6 +136,7 @@ impl MultipassTable {
                 }
             } else if let Some(next_char) = chars.next() {
                 // no translation rule found, just pass the character through
+                seen.clear();
                 let translation = ResolvedTranslation::new(
                     &next_char.to_string(),
                     &next_char.to_string(),
@@ -189,6 +190,17 @@ mod tests {
                 .unwrap();
         assert_eq!(transform.translate("abc"), "abc");
         assert_eq!(transform.translate("abd"), "xxd");
+    }
+
+    #[test]
+    fn zero_width_rule_fires_at_each_position() {
+        // once per position, also after a character no rule took (Norwegian "KrFU")
+        let rules = [parse_rule("pass2 []@1 @6")];
+        let ctx = TableContext::default();
+        let transform =
+            MultipassTable::compile(&rules, Direction::Forward, TranslationStage::Post1, &ctx)
+                .unwrap();
+        assert_eq!(transform.translate("⠁⠃⠁"), "⠠⠁⠃⠠⠁");
     }
 
     #[test]
