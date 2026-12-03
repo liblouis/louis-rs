@@ -1778,9 +1778,12 @@ impl PrimaryTable {
                     builder.get_trie_mut(rule).insert(
                         chars,
                         &dots,
-                        Some(Transition::Start(vec![CharacterClass::Digit])),
-                        // backward, not where the number goes on, as in liblouis: Hungarian
-                        // `endnum . 3` gives way to `midnum : 3` in ⠼⠁⠁⠄⠙⠑, "11:45"
+                        // backward, whether a number comes before is the backward numeric
+                        // constrainer's call (`PreferDigit`, checked in `trace`)
+                        (direction == Direction::Forward)
+                            .then(|| Transition::Start(vec![CharacterClass::Digit])),
+                        // backward, not before another digit, where the number goes on:
+                        // Hungarian `endnum . 3` gives way to `midnum : 3` in ⠼⠁⠁⠄⠙⠑, "11:45"
                         (direction == Direction::Backward)
                             .then(|| Transition::NotEnd(vec![CharacterClass::Litdigit])),
                         direction,
@@ -2574,6 +2577,17 @@ impl PrimaryTable {
             {
                 candidates.retain(|t| t.length() == 0);
                 candidates.push(digit_translation.clone());
+            }
+
+            // Backward, a `partword` doesn't apply right after a number, and an `endnum`
+            // only there: Russian ⠼⠃⠂⠑ is "2,5", Ukrainian ⠼⠃⠚⠃⠙⠆⠞⠁⠅ "2024; так"
+            if self.direction == Direction::Backward {
+                let in_number = char_pos > 0 && constraints.prefer_digit_at(char_pos - 1);
+                candidates.retain(|t| match t.rule() {
+                    Some(Rule::Partword { .. }) => !in_number,
+                    Some(Rule::Endnum { .. }) => in_number,
+                    _ => true,
+                });
             }
 
             if constraints.uncontracted_at(char_pos) {
