@@ -1,5 +1,7 @@
 //! Mapping between input positions and output positions of a translation
 
+use std::iter::repeat_n;
+
 use crate::{parser::Direction, translator::ResolvedTranslation};
 
 /// The (consumed input length, output length) of every translation step of one stage -- all the
@@ -36,13 +38,12 @@ pub(crate) fn compute_output_positions(translations: &[(usize, usize)]) -> Vec<u
             let position = pending_insertion_start
                 .take()
                 .unwrap_or_else(|| output_offset.saturating_sub(1));
-            output_positions.extend(std::iter::repeat_n(position, input_len));
+            output_positions.extend(repeat_n(position, input_len));
         } else {
+            // every char a rule consumes points at where its output starts, as liblouis
+            // fills `outputPos`: "above" as ⠁⠃⠧ is 5 times the ⠁
             let first = pending_insertion_start.take().unwrap_or(output_offset);
-            output_positions.push(first);
-            for i in 1..input_len {
-                output_positions.push(output_offset + i.min(output_len - 1));
-            }
+            output_positions.extend(repeat_n(first, input_len));
         }
         output_offset += output_len;
     }
@@ -54,9 +55,8 @@ pub(crate) fn compute_input_positions(translations: &[(usize, usize)]) -> Vec<us
     let mut input_offset: usize = 0;
 
     for &(input_len, output_len) in translations {
-        for i in 0..output_len {
-            input_positions.push(input_offset + i.min(input_len.saturating_sub(1)));
-        }
+        // every cell of a rule points at where the rule starts, liblouis's `posMapping`
+        input_positions.extend(repeat_n(input_offset, output_len));
         input_offset += input_len;
     }
     input_positions
@@ -186,41 +186,51 @@ mod tests {
 
     #[test]
     fn output_positions() {
-        assert_eq!(compute_output_positions(&[align("abc", "⠁⠃⠇")]), [0, 1, 2]);
+        // every char a rule consumes points at its first cell
+        assert_eq!(compute_output_positions(&[align("abc", "⠁⠃⠇")]), [0, 0, 0]);
         assert_eq!(compute_output_positions(&[align("foo", "⠁")]), [0, 0, 0]);
-        assert_eq!(compute_output_positions(&[align("foo", "⠁⠃")]), [0, 1, 1]);
+        assert_eq!(compute_output_positions(&[align("foo", "⠁⠃")]), [0, 0, 0]);
         assert_eq!(compute_output_positions(&[align("a", "⠁⠃⠇")]), [0]);
         assert_eq!(
+            compute_output_positions(&[align("a", "⠁"), align("b", "⠃"), align("c", "⠇")]),
+            [0, 1, 2]
+        );
+        assert_eq!(
             compute_output_positions(&[align("abc", "⠁⠃⠇"), align("abc", "⠁⠃⠇")]),
-            [0, 1, 2, 3, 4, 5]
+            [0, 0, 0, 3, 3, 3]
         );
         assert_eq!(
             compute_output_positions(&[align("foo", "⠁"), align("abc", "⠁⠃⠇")]),
-            [0, 0, 0, 1, 2, 3]
+            [0, 0, 0, 1, 1, 1]
         );
         assert_eq!(
             compute_output_positions(&[align("a", "⠁⠃⠇"), align("abc", "⠁⠃⠇")]),
-            [0, 3, 4, 5]
+            [0, 3, 3, 3]
         );
     }
 
     #[test]
     fn input_positions() {
-        assert_eq!(compute_input_positions(&[align("abc", "⠁⠃⠇")]), [0, 1, 2]);
+        // every cell of a rule points at where it starts
+        assert_eq!(compute_input_positions(&[align("abc", "⠁⠃⠇")]), [0, 0, 0]);
         assert_eq!(compute_input_positions(&[align("foo", "⠁")]), [0]);
-        assert_eq!(compute_input_positions(&[align("foo", "⠁⠃")]), [0, 1]);
+        assert_eq!(compute_input_positions(&[align("foo", "⠁⠃")]), [0, 0]);
         assert_eq!(compute_input_positions(&[align("a", "⠁⠃⠇")]), [0, 0, 0]);
         assert_eq!(
+            compute_input_positions(&[align("a", "⠁"), align("b", "⠃"), align("c", "⠇")]),
+            [0, 1, 2]
+        );
+        assert_eq!(
             compute_input_positions(&[align("abc", "⠁⠃⠇"), align("abc", "⠁⠃⠇")]),
-            [0, 1, 2, 3, 4, 5]
+            [0, 0, 0, 3, 3, 3]
         );
         assert_eq!(
             compute_input_positions(&[align("foo", "⠁"), align("abc", "⠁⠃⠇")]),
-            [0, 3, 4, 5]
+            [0, 3, 3, 3]
         );
         assert_eq!(
             compute_input_positions(&[align("a", "⠁⠃⠇"), align("abc", "⠁⠃⠇")]),
-            [0, 0, 0, 1, 2, 3]
+            [0, 0, 0, 1, 1, 1]
         );
     }
 
