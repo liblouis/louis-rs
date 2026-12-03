@@ -316,7 +316,8 @@ impl HyphenationConstrainer {
     /// Marks the breaks of the word spanning `chars[start..end]` at their
     /// absolute positions in `constraints`.
     fn mark_word(&self, constraints: &mut [Constraints], chars: &[char], start: usize, end: usize) {
-        let word: String = chars[start..end].iter().collect();
+        // the patterns are lowercase, and liblouis lowercases the word before the lookup
+        let word: String = chars[start..end].iter().copied().map(lowercase).collect();
         for (i, is_break) in self.hyphenator.break_points(&word).into_iter().enumerate() {
             if is_break {
                 constraints[start + i].insert(Constraint::HyphenationBreak);
@@ -1585,6 +1586,25 @@ impl RepwordConstrainerBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hyphenation_lowercases_the_word() {
+        let mut builder = HyphenationConstrainerBuilder::new();
+        builder.hyphenator(
+            HyphenationTable::parse("UTF-8\nLEFTHYPHENMIN 1\nRIGHTHYPHENMIN 1\n.ab3a\n").unwrap(),
+        );
+        builder.letter_characters(HashSet::from(['a', 'b', 'A', 'B']));
+        let constrainer = builder.build().unwrap();
+        let breaks = |input| {
+            constrainer
+                .compute(input)
+                .iter()
+                .map(|c| c.contains(Constraint::HyphenationBreak))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(breaks("ABA"), breaks("aba"));
+        assert_eq!(breaks("ABA"), vec![false, true, false]);
+    }
     use crate::emphasis::EmphasisSpan;
     use crate::translator::TranslationModes;
 
