@@ -69,8 +69,8 @@ break ties within a group:
 | ~EmphasisEnd~     | the most recently opened first, then declaration order |
 | ~EmphasisBegin~   | the longest first, then the last-declared class first |
 | ~LetterSign~      |                                                       |
-| ~Capitals~        | begin of capitals, or a capital letter                |
 | ~Mode~            | begin of a mode                                       |
+| ~Capitals~        | begin of capitals, or a capital letter                |
 | ~Numeric~         |                                                       |
 
 The emphasis indicator measures a run from its first to its last
@@ -84,7 +84,10 @@ an end by the rule.
 The groups other than the emphasis, capitals and mode ends keep the
 places the vector order gave them, with the reasons, which were comments
 on the vector, now in the variants' doc comments. Capitals end before a
-mode, as liblouis treats capitals as its first mode.
+mode, as liblouis treats capitals as its first mode. For the same
+reason a mode begins before the capitals, which open closest to the
+word: Dutch "Ñ" is ⠰⠨⠻. This was the other way round until
+2026-12-03.
 On liblouis's YAML suite the output is the same as with the three
 mechanisms.
 

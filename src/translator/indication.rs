@@ -177,10 +177,12 @@ pub enum IndicationOrder {
     },
     /// The letter sign goes before the capitals, so "B" gives ⠰⠠⠃ and not ⠠⠰⠃
     LetterSign,
-    /// The begin of capitals, or a capital letter
-    Capitals,
-    /// The begin of a mode
+    /// The begin of a mode, outside the capitals: liblouis's `insertEmphasesAt` opens
+    /// the modes from the last declared down to capitals, its mode 0, so "Ñ" in Dutch
+    /// gives ⠰⠨⠻ and not ⠨⠰⠻
     Mode,
+    /// The begin of capitals, or a capital letter, closest to the word
+    Capitals,
     /// Last, as in liblouis: "1A" must give ⠠⠰ for en-ueb-g2's pass2 rule `_$D[@6-56]$U`
     /// to drop the nonumsign in front of a capital
     Numeric,
