@@ -584,6 +584,18 @@ impl PrimaryTable {
         }
     }
 
+    /// What may stand next to a `sufword` or `prfword` on its word's side: a space,
+    /// punctuation or a `seqdelimiter`, so that Norwegian "for/bak" contracts "for"
+    fn word_delimiters() -> Vec<CharacterClass> {
+        // in both directions; liblouis's back-translation ignores seqdelimiter so far
+        // (liblouis#2253)
+        vec![
+            CharacterClass::Space,
+            CharacterClass::Punctuation,
+            CharacterClass::Seqdelimiter,
+        ]
+    }
+
     /// The after-side boundary check for a rule that must not end a word: a letter test on
     /// the next character forward, the same scan negated backward.
     fn word_continues(direction: Direction) -> Transition {
@@ -1586,14 +1598,15 @@ impl PrimaryTable {
                     let class_constraints = Self::resolve_class_constraints(ctx, with_classes);
                     // a prfword is basically syntactic sugar for a word rule combined with an
                     // endword rule. So just make the two appropriate insertions in the trie
+                    let after = match direction {
+                        Direction::Forward => Transition::End(Self::word_delimiters()),
+                        Direction::Backward => Self::word_end(direction),
+                    };
                     builder.get_trie_mut(rule).insert(
                         chars,
                         &dots,
-                        Some(Transition::Start(vec![
-                            CharacterClass::Space,
-                            CharacterClass::Punctuation,
-                        ])),
-                        Some(Self::word_end(direction)),
+                        Some(Transition::Start(Self::word_delimiters())),
+                        Some(after.clone()),
                         direction,
                         class_constraints.clone(),
                         TranslationStage::Main,
@@ -1603,7 +1616,7 @@ impl PrimaryTable {
                         chars,
                         &dots,
                         Some(Transition::Start(vec![CharacterClass::Letter])),
-                        Some(Self::word_end(direction)),
+                        Some(after),
                         direction,
                         class_constraints,
                         TranslationStage::Main,
@@ -1624,10 +1637,7 @@ impl PrimaryTable {
                     // with a begword rule; backward, liblouis checks nothing after it
                     let afters = match direction {
                         Direction::Forward => vec![
-                            Some(Transition::End(vec![
-                                CharacterClass::Space,
-                                CharacterClass::Punctuation,
-                            ])),
+                            Some(Transition::End(Self::word_delimiters())),
                             Some(Transition::End(vec![CharacterClass::Letter])),
                         ],
                         Direction::Backward => vec![None],
@@ -1636,10 +1646,7 @@ impl PrimaryTable {
                         builder.get_trie_mut(rule).insert(
                             chars,
                             &dots,
-                            Some(Transition::Start(vec![
-                                CharacterClass::Space,
-                                CharacterClass::Punctuation,
-                            ])),
+                            Some(Transition::Start(Self::word_delimiters())),
                             after,
                             direction,
                             class_constraints.clone(),
