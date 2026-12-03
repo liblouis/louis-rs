@@ -2393,6 +2393,20 @@ impl PrimaryTable {
             || (matches.contains(&WithMatch::After) && indications.emphasis_in(end..end + 1))
     }
 
+    /// Whether `t`, starting at `char_pos`, neither runs into an emphasis span or a run of
+    /// capitals ([`Self::crosses_emphasis_change`]) nor, forward, meets an indicator it
+    /// mustn't ([`Self::meets_emphasis_change`]). This holds for `nocross` rules too.
+    fn respects_emphasis(
+        &self,
+        t: &ResolvedTranslation,
+        char_pos: usize,
+        indications: &PrecomputedIndications,
+    ) -> bool {
+        !Self::crosses_emphasis_change(t, char_pos, indications)
+            && !(self.direction == Direction::Forward
+                && Self::meets_emphasis_change(t, char_pos, indications))
+    }
+
     fn context_candidates(
         &self,
         input: &str,
@@ -2466,6 +2480,7 @@ impl PrimaryTable {
             let nocross_candidate = self
                 .nocross_candidates(chars.as_str(), preceding, char_pos, &constraints, partial)
                 .into_iter()
+                .filter(|t| self.respects_emphasis(t, char_pos, &indications))
                 .filter(|t| !(constraints.uncontracted_at(char_pos) && Self::contracts(t)))
                 // not in or into the word at the cursor, which is computer braille
                 .filter(|t| {
@@ -2558,13 +2573,11 @@ impl PrimaryTable {
                 candidates.retain(|t| !Self::contracts(t));
             }
 
-            // a rule can't run into a syllable, an emphasis span or a run of capitals, and
-            // some can't take an emphasis or capitals indicator either
+            // a rule can't run into a syllable (`nocross_candidates` checks that itself),
+            // an emphasis span or a run of capitals
             candidates.retain(|t| {
                 !Self::crosses_type(t, char_pos, &constraints)
-                    && !Self::crosses_emphasis_change(t, char_pos, &indications)
-                    && !(self.direction == Direction::Forward
-                        && Self::meets_emphasis_change(t, char_pos, &indications))
+                    && self.respects_emphasis(t, char_pos, &indications)
             });
 
             // from a number to the next space, suppress multi-character contractions, and
