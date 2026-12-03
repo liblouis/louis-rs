@@ -364,8 +364,8 @@ impl PrimaryTableBuilder {
 
     /// Returns whether `opcode`'s `dots` are safe to register as a backward indicator:
     /// some tables include a shared subtable purely for other opcodes (e.g.
-    /// Malayalam/Punjabi including `en-in-g1.ctb`), whose `capsletter`/`begcapsword`/
-    /// `numsign` happen to coincide with one of the table's own script letters. Since
+    /// Malayalam/Punjabi including `en-in-g1.ctb`), whose `capsletter`/`begcapsword`
+    /// happen to coincide with one of the table's own script letters. Since
     /// the table itself doesn't actually intend a conflict — the collision is an
     /// accident of composing independently-authored subtables — this is reported as a
     /// warning (the opcode is ignored for backward translation, the letter wins) rather
@@ -814,14 +814,11 @@ impl PrimaryTable {
                 }
                 Rule::Numsign { dots } => {
                     builder.numeric_indicator.numsign(&dots.to_string(), rule);
-                    // See `backward_indicator_dots_available` for why this can be skipped.
-                    if direction == Direction::Backward
-                        && PrimaryTableBuilder::backward_indicator_dots_available(
-                            "numsign",
-                            &dots.to_string(),
-                            &letter_dots,
-                        )
-                    {
+                    // Unlike the other indicators, `numsign` wins over a letter with the
+                    // same dots (Punjabi ਣ, Latvian ž, both 3456): liblouis tries a
+                    // cell's character definition only after the rules on it, and a
+                    // number sign reads as one.
+                    if direction == Direction::Backward {
                         builder.insert_backward_indicator(&dots.to_string(), rule);
                         builder
                             .backward_numeric_constrainer
@@ -3558,6 +3555,26 @@ mod tests {
             PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
                 .unwrap();
         assert_eq!(table.translate("1"), "⠼⠁");
+    }
+
+    #[test]
+    fn backward_number_sign_wins_over_a_letter_with_its_dots() {
+        // Latvian ž and the number sign are both 3456
+        let rules = [
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase ž 3456"),
+            parse_rule("litdigit 1 1"),
+            parse_rule("numsign 3456"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table = PrimaryTable::compile(
+            &rules,
+            Direction::Backward,
+            TranslationStage::Main,
+            &context,
+        )
+        .unwrap();
+        assert_eq!(table.translate("⠼⠁"), "1");
     }
 
     #[test]
