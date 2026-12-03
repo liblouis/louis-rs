@@ -532,19 +532,20 @@ impl JoinConstrainer {
     fn compute(&self, input: &str) -> Vec<Constraints> {
         let chars: Vec<char> = input.chars().collect();
         let mut constraints = vec![Constraints::empty(); chars.len()];
-        // scanning backward, remember what the next non-space is
-        let mut follows = None;
+        // scanning backward, remember what the next non-space is: both, for a character
+        // that is a `digit` and a `litdigit`, as English "1st" joins with `joinword`
+        let mut follows = Constraints::empty();
         for pos in (0..chars.len()).rev() {
             if self.space_chars.contains(&chars[pos]) {
-                if let Some(constraint) = follows {
-                    constraints[pos].insert(constraint);
-                }
-            } else if self.digit_chars.contains(&chars[pos]) {
-                follows = Some(Constraint::SpaceBeforeDigit);
-            } else if self.letter_chars.contains(&chars[pos]) {
-                follows = Some(Constraint::SpaceBeforeLetter);
+                constraints[pos] |= follows;
             } else {
-                follows = None;
+                follows = Constraints::empty();
+                if self.digit_chars.contains(&chars[pos]) {
+                    follows.insert(Constraint::SpaceBeforeDigit);
+                }
+                if self.letter_chars.contains(&chars[pos]) {
+                    follows.insert(Constraint::SpaceBeforeLetter);
+                }
             }
         }
         constraints
@@ -1956,6 +1957,23 @@ mod tests {
         let marked: Vec<usize> = (0..8).filter(|&p| c.space_before_letter_at(p)).collect();
         // not the space before the `.`
         assert_eq!(marked, vec![1, 2, 6]);
+    }
+
+    #[test]
+    fn join_marks_a_space_before_a_digit_that_is_also_a_litdigit() {
+        // English "1" is a `digit` and a `litdigit`, so `joinword` joins before it too
+        let mut builder = JoinConstrainerBuilder::new();
+        builder.mark_present();
+        builder.digit_characters(HashSet::from(['1']));
+        builder.letter_characters(HashSet::from(['1']));
+        builder.space_characters(HashSet::from([' ']));
+        let c = Constrainers::new(vec![Constrainer::Join(builder.build().unwrap())]).precompute(
+            "a 1",
+            &[],
+            &TranslationOptions::default(),
+        );
+        assert!(c.0[1].contains(Constraint::SpaceBeforeDigit));
+        assert!(c.0[1].contains(Constraint::SpaceBeforeLetter));
     }
 
     #[test]
