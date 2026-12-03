@@ -64,6 +64,7 @@ impl MultipassTable {
                         stage,
                         ctx,
                         &TranslationTarget::Capture,
+                        direction,
                     )?;
                 }
                 _ => (),

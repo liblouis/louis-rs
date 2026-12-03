@@ -1938,6 +1938,7 @@ impl PrimaryTable {
                         TranslationStage::Main,
                         ctx,
                         &capture_target,
+                        direction,
                     )?;
                 }
                 Rule::IncludeHyphenation { table, .. } => {

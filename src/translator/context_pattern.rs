@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use log::warn;
 
-use crate::parser::{Action, ActionInstruction, Quantifier, Test, TestInstruction};
+use crate::parser::{Action, ActionInstruction, Direction, Quantifier, Test, TestInstruction};
 
 use crate::parser::multipass::test::Operator;
 use crate::parser::{AnchoredRule, Attribute, CharacterClass, CharacterClasses};
@@ -271,6 +271,7 @@ impl ContextPatternsBuilder {
         stage: TranslationStage,
         ctx: &TableContext,
         capture_target: &TranslationTarget,
+        direction: Direction,
     ) -> Result<(), CompileError> {
         let translation = Translation::Unresolved(self.translation(
             action,
@@ -280,15 +281,18 @@ impl ContextPatternsBuilder {
             capture_target,
         )?);
         let test = test.clone().add_implicit_replace();
-        // for the multipass stages where we translate from braille to braille the character classes
-        // need to be the dots_classes
-        let character_classes = match stage {
-            TranslationStage::Pre | TranslationStage::Main => ctx.character_classes(),
-            TranslationStage::Post1 | TranslationStage::Post2 | TranslationStage::Post3 => {
+        // where the stage reads braille, the multipass stages and the main stage backward,
+        // the character classes need to be the dots_classes
+        let character_classes = match (stage, direction) {
+            (TranslationStage::Pre, _) | (TranslationStage::Main, Direction::Forward) => {
+                ctx.character_classes()
+            }
+            (TranslationStage::Main, Direction::Backward)
+            | (TranslationStage::Post1 | TranslationStage::Post2 | TranslationStage::Post3, _) => {
                 ctx.dots_classes()
             }
             // a display table is a plain character mapping, it has no context rules
-            TranslationStage::Display => unreachable!(),
+            (TranslationStage::Display, _) => unreachable!(),
         };
         let main = Regexp::from_test(&test, action.consumes_whole_match(), character_classes)
             .map_err(|e| e.at(origin))?
@@ -822,6 +826,7 @@ mod tests {
                 stage,
                 &TableContext::default(),
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -853,6 +858,7 @@ mod tests {
                 stage,
                 &TableContext::default(),
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -885,6 +891,7 @@ mod tests {
                 stage,
                 &TableContext::default(),
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -919,6 +926,7 @@ mod tests {
                 stage,
                 &TableContext::default(),
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -958,6 +966,7 @@ mod tests {
                 stage,
                 &TableContext::default(),
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -990,6 +999,7 @@ mod tests {
                 stage,
                 &TableContext::default(),
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -1030,6 +1040,7 @@ mod tests {
                 stage,
                 &ctx,
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let patterns = builder.build();
@@ -1078,6 +1089,7 @@ mod tests {
                 stage,
                 &ctx,
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let patterns = builder.build();
@@ -1120,6 +1132,7 @@ mod tests {
                     TranslationStage::Main,
                     &ctx,
                     &TranslationTarget::Capture,
+                    Direction::Forward,
                 )
                 .unwrap();
             builder
@@ -1177,6 +1190,7 @@ mod tests {
                 stage,
                 &TableContext::default(),
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -1219,6 +1233,7 @@ mod tests {
                 stage,
                 &ctx,
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -1258,6 +1273,7 @@ mod tests {
                 stage,
                 &context,
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         let translation =
@@ -1297,6 +1313,7 @@ mod tests {
                 stage,
                 &context,
                 &TranslationTarget::Capture,
+                Direction::Forward,
             )
             .unwrap();
         // the leading `$p3` is copied and consumed, the trailing one only looked at
