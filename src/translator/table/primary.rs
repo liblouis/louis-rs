@@ -2487,9 +2487,10 @@ impl PrimaryTable {
             let at_start = chars.as_str().len() == input.len();
 
             // First check for nocross candidates
-            let nocross_candidate = self
-                .nocross_candidates(chars.as_str(), preceding, char_pos, &constraints, partial)
-                .into_iter()
+            let nocross =
+                self.nocross_candidates(chars.as_str(), preceding, char_pos, &constraints, partial);
+            let nocross_candidate = nocross
+                .iter()
                 .filter(|t| self.respects_emphasis(t, char_pos, &indications))
                 .filter(|t| !(constraints.uncontracted_at(char_pos) && Self::contracts(t)))
                 // not in or into the word at the cursor, which is computer braille
@@ -2497,10 +2498,16 @@ impl PrimaryTable {
                     !constraints.in_cursor_word_at(char_pos)
                         && !constraints.reaches_into_cursor_word(char_pos, t.length())
                 })
-                .max_by_key(|t| t.rank(self.direction));
+                .max_by_key(|t| t.rank(self.direction))
+                .cloned();
 
             // given an input query the trie for matching translations
             let mut candidates = self.translation_candidates(chars.as_str(), preceding, partial);
+            // backward there are no hyphenation breaks, and nocross rules compete as plain
+            // ones: Danish `nocross always et 346` doesn't beat the earlier `begnum §\s 346`
+            if self.direction == Direction::Backward {
+                candidates.extend(nocross);
+            }
             // nor do rules for whole words apply to a word that may go on
             if partial {
                 candidates.retain(|t| {
@@ -2676,7 +2683,8 @@ impl PrimaryTable {
                 .max_by_key(|translation| translation.rank(self.direction));
             // A nocross rule wins if there is no plain candidate to beat (many, e.g.
             // liblouis' `nocross always en`, have no plain counterpart at all).
-            if let Some(nocross) = &nocross_candidate
+            if self.direction == Direction::Forward
+                && let Some(nocross) = &nocross_candidate
                 && candidate.is_none_or(|t| nocross.rank(self.direction) >= t.rank(self.direction))
             {
                 let translation = nocross.clone();

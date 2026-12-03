@@ -327,7 +327,8 @@ pub struct Rank {
     /// at the output, and this is 0.
     output_length: usize,
     /// A `nocross` rule beats its plain twin: it only applies when no syllable break falls
-    /// inside the match, so it is the more specific of the two.
+    /// inside the match, so it is the more specific of the two. Forward only, as liblouis
+    /// back-translates `nocross` rules as plain ones.
     nocross: bool,
     /// Definition order, the earliest-defined rule winning, as in liblouis. Only reached when
     /// nothing in the rules themselves separates the candidates, and it keeps the outcome
@@ -481,7 +482,8 @@ impl ResolvedTranslation {
                 (Direction::Backward, TranslationStage::Main) => written,
                 _ => 0,
             },
-            nocross: self.origin.as_ref().is_some_and(|o| o.is_nocross()),
+            nocross: direction == Direction::Forward
+                && self.origin.as_ref().is_some_and(|o| o.is_nocross()),
             definition_order: Reverse(definition_order),
         }
     }
