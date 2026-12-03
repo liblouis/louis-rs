@@ -1965,9 +1965,24 @@ impl PrimaryTable {
         let litdigits = classes.get(&CharacterClass::Litdigit).unwrap_or_default();
         // like liblouis, both `digit` and `litdigit` characters start a number
         let numeric_chars = &digits | &litdigits;
+        // but a number sign goes only before a `digit`, unless the table uses numeric
+        // mode (liblouis's `insertNumberSign` against `checkNumericMode`): Bengali defines
+        // its digits only as `litdigit`, and writes them without one
+        let uses_numeric_mode = rules.iter().any(|r| {
+            matches!(
+                r.rule,
+                Rule::Numericmodechars { .. }
+                    | Rule::Midendnumericmodechars { .. }
+                    | Rule::Numericnocontchars { .. }
+            )
+        });
         builder
             .numeric_indicator
-            .numeric_characters(numeric_chars.clone());
+            .numeric_characters(if uses_numeric_mode {
+                numeric_chars.clone()
+            } else {
+                digits.clone()
+            });
         builder
             .numeric_constrainer
             .numeric_characters(numeric_chars);
@@ -3555,6 +3570,17 @@ mod tests {
             PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
                 .unwrap();
         assert_eq!(table.translate("1"), "⠼⠁");
+    }
+
+    #[test]
+    fn no_number_sign_before_a_litdigit_without_numeric_mode() {
+        // liblouis's `insertNumberSign` asks for a `digit`; Bengali defines only `litdigit`
+        let rules = [parse_rule("litdigit 1 1"), parse_rule("numsign 3456")];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("1"), "⠁");
     }
 
     #[test]
