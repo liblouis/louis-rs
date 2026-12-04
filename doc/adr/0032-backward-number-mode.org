@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0032: Back-translated number mode from the rules applied
+* ACCEPTED ADR-0032: Back-translated number mode from the rules applied
 - Deciders :: CE
 - Date :: [2026-12-04 Fri]
 
@@ -95,7 +95,7 @@ a function of the rules chosen. Option 3 doubles the cost and is still
 not exact; option 1 keeps accumulating refinements that can't be
 exact.
 
-A prototype on the branch ~backward-number-mode~ answers the questions
+Implemented in f2d1cd8, which answers the questions
 this ADR had left open:
 
 - *Results*: 5 fewer failures in the YAML suite and no new ones, and 3
