@@ -88,13 +88,13 @@ fn compute_output_positions(translations: &[TranslationLengths]) -> Vec<usize> {
                 pending_insertion_start.get_or_insert(output_offset);
             }
         } else if translation.output == 0 {
-            // A deleted unit produces no output of its own, so liblouis leaves its input chars
-            // pointing at the last cell already emitted -- the *preceding* character's -- rather
-            // than at the next one. At the very start of the output there is no preceding cell,
-            // and everything clamps to 0.
+            // A deleted unit produces no output of its own, so its input chars point where the
+            // preceding character does, not at the next one: in "Abc-Abc" with `repword`, the
+            // "-" goes with the "c" before it. At the very start there is no preceding
+            // character, and everything points at 0.
             let position = pending_insertion_start
                 .take()
-                .unwrap_or_else(|| output_offset.saturating_sub(1));
+                .unwrap_or_else(|| output_positions.last().copied().unwrap_or(0));
             output_positions.extend(repeat_n(position, translation.input));
         } else {
             // every char a rule consumes points at where its output starts, as liblouis
@@ -498,6 +498,23 @@ mod tests {
         let map = forward_map(4, &[steps]);
         assert_eq!(map.input_positions(), [0, 1, 1, 1, 2, 3]);
         assert_eq!(map.output_positions(), [0, 1, 4, 5]);
+    }
+
+    #[test]
+    fn map_deleted_char_to_where_the_char_before_it_goes() {
+        // "aBc-d", the capital sign before "Bc", which becomes one cell: the deleted "-"
+        // goes where the "c" does, at the capital sign, not at the last cell written
+        let map = forward_map(
+            5,
+            &[stage(&[
+                ("a", "⠁"),
+                ("", "⠨"),
+                ("Bc", "⠿"),
+                ("-", ""),
+                ("d", "⠙"),
+            ])],
+        );
+        assert_eq!(map.output_positions(), [0, 1, 1, 1, 3]);
     }
 
     #[test]
