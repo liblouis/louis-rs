@@ -4353,6 +4353,25 @@ mod tests {
     }
 
     #[test]
+    fn rule_written_with_a_capital_matches_only_the_capital() {
+        // as in sv-8g1.uti, whose capitals have no `base uppercase` rule
+        let rules = [
+            parse_rule("lowercase o 135"),
+            parse_rule("lowercase c 14"),
+            parse_rule("lowercase h 125"),
+            parse_rule("uppercase O 1357"),
+            parse_rule("word och 14"),
+            parse_rule("word Och 147"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("och"), "⠉");
+        assert_eq!(table.translate("Och"), "⡉");
+    }
+
+    #[test]
     fn backward_number_goes_on_across_a_numeric_mode_character_of_two_cells() {
         // as in da-dk-g16.ctb, where "^" is ⠘⠬ and a `midendnumericmodechars`
         let rules = [

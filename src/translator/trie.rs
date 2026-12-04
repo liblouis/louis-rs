@@ -174,9 +174,9 @@ pub struct Trie {
     /// being lowercased first. Needed for `comp6`, where `comp6 a 1` and `comp6 A 17`
     /// are independent rules.
     case_sensitive: bool,
-    /// The lowercase of each uppercase character with a `base uppercase` rule, which the
-    /// table gives and Unicode might not: Turkish "İ" is "i", where Unicode gives "i" and a
-    /// combining dot.
+    /// The lowercase of each uppercase character with a `base uppercase` rule, which can
+    /// differ from Unicode's: Turkish "İ" is "i", where Unicode gives "i" and a combining
+    /// dot.
     lowercase: HashMap<char, char>,
     /// Resolves [`Transition::BegWord`]. Empty for forward tries, which never insert it.
     beg_word: BegWordScanner,
@@ -239,18 +239,16 @@ impl Trie {
         self.lowercase.insert(uppercase, lowercase);
     }
 
-    /// The character a rule is looked up by: the lowercase of `c`, unless the trie is case
-    /// sensitive. Without a `base uppercase` rule for `c` that is its Unicode lowercase,
-    /// and nothing if that is more than one character.
-    fn lookup_char(&self, c: char) -> Option<char> {
+    /// The character a rule is looked up by: the lowercase of `c` from a `base uppercase`
+    /// rule, unless the trie is case sensitive. A character without such a rule is looked
+    /// up as it is: a capital with no `base` has cells of its own, which folding would lose.
+    /// So sv-8g1.uti's `word Och 147` gives "Och" its dot 7, where `word och 14` gives
+    /// "och" none.
+    fn lookup_char(&self, c: char) -> char {
         if self.case_sensitive {
-            Some(c)
-        } else if let Some(lowercase) = self.lowercase.get(&c) {
-            Some(*lowercase)
+            c
         } else {
-            let mut lowercase = c.to_lowercase();
-            // the first character, if there is no second
-            lowercase.next().filter(|_| lowercase.next().is_none())
+            self.lowercase.get(&c).copied().unwrap_or(c)
         }
     }
 
@@ -421,7 +419,7 @@ impl Trie {
         let c = chars.next();
         if let Some(c) = c {
             let bytes = c.len_utf8();
-            if let Some(node) = self.lookup_char(c).and_then(|c| node.char_transition(c)) {
+            if let Some(node) = node.char_transition(self.lookup_char(c)) {
                 // lookbehind checks sit before the characters of a rule, so `preceding`
                 // needn't grow as they are consumed
                 matching_rules.extend(self.find_translations_from_node(
@@ -903,6 +901,9 @@ mod tests {
     #[test]
     fn find_translations_case_insensitive() {
         let mut trie = Trie::new();
+        // as `base uppercase F f` and `base uppercase O o` give them
+        trie.lowercase('F', 'f');
+        trie.lowercase('O', 'o');
         let rule = fake_rule();
         let foo = ResolvedTranslation::new("foo", "FOO", 3, TranslationStage::Main, rule.clone());
         trie.insert(
