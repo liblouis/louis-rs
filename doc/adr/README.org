@@ -33,10 +33,10 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]] | Wait with ~lou_hyphenate~, ~lou_charToDots~ and ~lou_dotsToChar~, and where they go when they come | ACCEPTED   |
 | [[file:0023-c-api.org][ADR-0023]] | A C API of its own, and a ~lou_*~ compatibility layer only on request                          | ACCEPTED   |
 | [[file:0024-lookback-as-lookaround.org][ADR-0024]] | Model ~_N~ as a look-behind and a look-ahead, and reject it anywhere else                      | ACCEPTED   |
-| [[file:0025-negation.org][ADR-0025]] | Negation in ~match~ and ~context~ patterns, and no negated strings of more than one character in ~context~ | PROPOSED   |
+| [[file:0025-negation.org][ADR-0025]] | Negation in ~match~ and ~context~ patterns, and no negated strings of more than one character in ~context~ | ACCEPTED   |
 | [[file:0026-indication-order.org][ADR-0026]] | The order of indications at one position: closing innermost first, opening outermost first | ACCEPTED   |
 | [[file:0027-backward-undefined-cells.org][ADR-0027]] | Spell an undefined cell as its dots in back-translation | ACCEPTED   |
 | [[file:0028-by-order-attributes.org][ADR-0028]] | Warn about ~$w~ to ~$z~ until the tables no longer use them | ACCEPTED   |
 | [[file:0029-shipping-tables.org][ADR-0029]] | Ship the liblouis tables as a separate data crate, read through an in-memory table provider | PROPOSED   |
 | [[file:0030-license.org][ADR-0030]] | The LGPL and statically linked Rust code, and whether louis-rs can change its licence | DRAFT      |
-| [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | PROPOSED   |
+| [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | ACCEPTED   |

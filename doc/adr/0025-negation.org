@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0025: Negation in ~match~ and ~context~ patterns, and no negated strings of more than one character in ~context~
+* ACCEPTED ADR-0025: Negation in ~match~ and ~context~ patterns, and no negated strings of more than one character in ~context~
 - Deciders :: CE
 - Date :: [2026-11-23 Mon]
 

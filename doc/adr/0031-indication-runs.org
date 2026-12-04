@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0031: Emphasis, capitals and modes as one model of runs, words and passages
+* ACCEPTED ADR-0031: Emphasis, capitals and modes as one model of runs, words and passages
 - Deciders :: CE
 - Date :: [2026-12-04 Fri]
 
@@ -104,9 +104,11 @@ open in the other. Option 3 would bring the steps but also the way
 they share and undo each other's marks, which is hard to test and to
 reason about.
 
-The engine replaces ~emphasis.rs~'s ~ClassIndicator~ and
-~class_indicator.rs~. ~uppercase.rs~, ~mode.rs~ and ~emphasis.rs~ keep
-their builders and turn the table's opcodes into the three sets:
+The engine, ~indication/tiers.rs~, replaces the two engines.
+~uppercase.rs~, ~mode.rs~ and ~emphasis.rs~ keep their builders and
+turn the table's opcodes into the three sets; ~class_indicator.rs~ does
+that for capitals and modes. Implemented in 61a5ffb (emphasis) and
+4497d26 (capitals and modes).
 
 | Kind     | In the run    | Carries                          | Keeps a word going                           |
 |----------+---------------+----------------------------------+----------------------------------------------|
