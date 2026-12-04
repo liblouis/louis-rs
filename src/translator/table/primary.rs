@@ -1302,6 +1302,7 @@ impl PrimaryTable {
                     base,
                 } => {
                     builder.mode_indicator.base(*derived, *base);
+                    builder.uppercase_indicator.base(*derived, *base);
                     if name == "uppercase" {
                         builder.trie.lowercase(*derived, *base);
                         builder.nocross_trie.lowercase(*derived, *base);
@@ -2018,16 +2019,6 @@ impl PrimaryTable {
                 | &classes
                     .get(&CharacterClass::Seqdelimiter)
                     .unwrap_or_default(),
-        );
-        builder.uppercase_indicator.uppercase_characters(
-            ctx.character_classes()
-                .get(&CharacterClass::Uppercase)
-                .unwrap_or_default(),
-        );
-        builder.uppercase_indicator.letter_characters(
-            ctx.character_classes()
-                .get(&CharacterClass::Letter)
-                .unwrap_or_default(),
         );
         builder.hyphenation_constrainer.letter_characters(
             ctx.character_classes()

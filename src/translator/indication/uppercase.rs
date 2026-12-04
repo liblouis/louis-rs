@@ -14,7 +14,8 @@
 //!
 //! `capsmodechars` lists characters (e.g. a hyphen) that stay inside a word without
 //! ending it. When a table doesn't define the tier a run would prefer, it falls back to
-//! the next tier down, ultimately to marking each letter individually with `capsletter`.
+//! the next tier down, ultimately to marking each letter individually with `capsletter`
+//! (see [`class_indicator`](super::class_indicator) and ADR-0031).
 
 use crate::{
     parser::{AnchoredRule, CharacterClass, Position, Rule},
@@ -24,68 +25,84 @@ use crate::{
 use std::collections::{HashMap, HashSet};
 
 use super::class_indicator::ClassIndicator;
+use super::tiers::Tiers;
 
 /// A builder for [`Indicator`]
 #[derive(Debug)]
-pub struct IndicatorBuilder(ClassIndicator);
+pub struct IndicatorBuilder {
+    tiers: Tiers,
+    capsmodechars: HashSet<char>,
+    /// The `base` links, from the derived character to its base
+    bases: HashMap<char, char>,
+}
 
 impl IndicatorBuilder {
     pub fn new() -> Self {
-        IndicatorBuilder(ClassIndicator::new())
-    }
-
-    pub fn build(mut self, ctx: &TableContext) -> Option<Indicator> {
-        self.0
-            .set_character_classes(ctx.character_classes().clone());
-        if self.0.is_indicating() {
-            Some(Indicator(self.0))
-        } else {
-            None
+        IndicatorBuilder {
+            tiers: Tiers::new(),
+            capsmodechars: HashSet::new(),
+            bases: HashMap::new(),
         }
     }
 
+    pub fn build(mut self, ctx: &TableContext) -> Option<Indicator> {
+        if !self.tiers.is_indicating() {
+            return None;
+        }
+        let classes = ctx.character_classes();
+        // as in liblouis, capitals words are split by spaces, unless the table has a
+        // word indicator and `capsmodechars` (ADR-0031)
+        self.tiers
+            .words_by_spaces(!self.tiers.has_word() || self.capsmodechars.is_empty());
+        let letters = classes.get(&CharacterClass::Letter).unwrap_or_default();
+        Some(Indicator(ClassIndicator::new(
+            self.tiers,
+            classes.get(&CharacterClass::Uppercase).unwrap_or_default(),
+            &letters | &self.capsmodechars,
+            &self.bases,
+            classes.get(&CharacterClass::Space).unwrap_or_default(),
+        )))
+    }
+
     pub fn capsletter(&mut self, s: &str, origin: &AnchoredRule) {
-        self.0.modeletter(s, origin);
+        self.tiers.letter(s, origin);
     }
 
     pub fn begcapsword(&mut self, s: &str, origin: &AnchoredRule) {
-        self.0.begmodeword(s, origin);
+        self.tiers.word(s, origin);
     }
 
     pub fn endcapsword(&mut self, s: &str, origin: &AnchoredRule) {
-        self.0.endmodeword(s, origin);
+        self.tiers.word_end(s, origin);
     }
 
     pub fn begcaps(&mut self, s: &str, origin: &AnchoredRule) {
-        self.0.begmode(s, origin);
+        self.tiers.begin(s, origin);
     }
 
     pub fn endcaps(&mut self, s: &str, origin: &AnchoredRule) {
-        self.0.endmode(s, origin);
+        self.tiers.end(s, origin);
     }
 
     pub fn begcapsphrase(&mut self, s: &str, origin: &AnchoredRule) {
-        self.0.begmodephrase(s, origin);
+        self.tiers.phrase_begin(s, origin);
     }
 
     pub fn endcapsphrase(&mut self, s: &str, position: &Position, origin: &AnchoredRule) {
-        self.0.endmodephrase(s, position, origin);
+        self.tiers.phrase_end(s, position, origin);
     }
 
     pub fn lencapsphrase(&mut self, len: usize) {
-        self.0.lenmodephrase(len);
+        self.tiers.phrase_length(len);
     }
 
     pub fn capsmodechars(&mut self, s: &str) {
-        self.0.mode_characters(s.chars().collect());
+        self.capsmodechars.extend(s.chars());
     }
 
-    pub fn uppercase_characters(&mut self, chars: HashSet<char>) {
-        self.0.active_characters(chars);
-    }
-
-    pub fn letter_characters(&mut self, chars: HashSet<char>) {
-        self.0.letter_characters(chars);
+    /// A `base` rule: a character's first one counts
+    pub fn base(&mut self, derived: char, base: char) {
+        self.bases.entry(derived).or_insert(base);
     }
 }
 
@@ -96,7 +113,7 @@ impl Indicator {
     /// Returns sparse `(position, translation)` pairs.
     pub fn precompute(&self, input: &str) -> Vec<(usize, ResolvedTranslation)> {
         let chars: Vec<char> = input.chars().collect();
-        self.0.precompute(&chars)
+        self.0.indications(&chars)
     }
 }
 
@@ -277,21 +294,29 @@ mod tests {
             .collect()
     }
 
-    fn no_space_ctx() -> TableContext {
-        TableContext::default()
-    }
-
     fn space_ctx() -> TableContext {
         let cc = CharacterClasses::new(&[(CharacterClass::Space, &[' '])]);
         TableContext::new(cc, CharacterClasses::default(), Default::default())
     }
 
+    /// Letters "a" to "f" with their capitals, and a space
+    fn ctx() -> TableContext {
+        let cc = CharacterClasses::new(&[
+            (CharacterClass::Uppercase, &['A', 'B', 'C', 'D', 'E', 'F']),
+            (
+                CharacterClass::Letter,
+                &['A', 'B', 'C', 'D', 'E', 'F', 'a', 'b', 'c', 'd', 'e', 'f'],
+            ),
+            (CharacterClass::Space, &[' ']),
+        ]);
+        TableContext::new(cc, CharacterClasses::default(), Default::default())
+    }
+
     fn base_builder() -> IndicatorBuilder {
         let mut builder = IndicatorBuilder::new();
-        builder.uppercase_characters(HashSet::from(['A', 'B', 'C', 'D', 'E', 'F']));
-        builder.letter_characters(HashSet::from([
-            'A', 'B', 'C', 'D', 'E', 'F', 'a', 'b', 'c', 'd', 'e', 'f',
-        ]));
+        for (upper, lower) in ['A', 'B', 'C', 'D', 'E', 'F'].into_iter().zip('a'..='f') {
+            builder.base(upper, lower);
+        }
         builder
     }
 
@@ -299,7 +324,7 @@ mod tests {
     fn precompute_indicator() {
         let mut builder = base_builder();
         builder.capsletter("⠇", &rule("capsletter 123"));
-        let indicator = builder.build(&no_space_ctx()).unwrap();
+        let indicator = builder.build(&ctx()).unwrap();
 
         assert_eq!(
             pairs(&indicator.precompute("Abc ")),
@@ -312,7 +337,7 @@ mod tests {
         let mut builder = base_builder();
         builder.begcapsword("⠇", &rule("begcapsword 123"));
         builder.endcapsword("⠠", &rule("endcapsword 6"));
-        let indicator = builder.build(&no_space_ctx()).unwrap();
+        let indicator = builder.build(&ctx()).unwrap();
 
         assert_eq!(
             pairs(&indicator.precompute("ABCa")),
@@ -327,7 +352,7 @@ mod tests {
         builder.capsletter("⠇", &rule("capsletter 123"));
         builder.begcaps("⠠⠠", &rule("begcaps 6-6"));
         builder.endcaps("⠄", &rule("endcaps 3"));
-        let indicator = builder.build(&no_space_ctx()).unwrap();
+        let indicator = builder.build(&ctx()).unwrap();
 
         // "ABc": partial word, run "AB" ends mid-word before lowercase 'c' -> begcaps/endcaps,
         // closing unconditionally right before 'c'.
@@ -355,7 +380,7 @@ mod tests {
     fn capsletter_repeats_when_no_word_or_mode_tier() {
         let mut builder = base_builder();
         builder.capsletter("⠇", &rule("capsletter 123"));
-        let indicator = builder.build(&no_space_ctx()).unwrap();
+        let indicator = builder.build(&ctx()).unwrap();
 
         assert_eq!(
             pairs(&indicator.precompute("ABC")),
@@ -373,7 +398,8 @@ mod tests {
         builder.begcapsword("⠠", &rule("begcapsword 6"));
         builder.begcaps("⠠⠠", &rule("begcaps 6-6"));
         builder.endcaps("⠄", &rule("endcaps 3"));
-        let indicator = builder.build(&space_ctx()).unwrap();
+        builder.lencapsphrase(2);
+        let indicator = builder.build(&ctx()).unwrap();
 
         // Two consecutive whole-uppercase words -> one begcaps/endcaps span, not two
         // begcapsword markers.
@@ -398,7 +424,7 @@ mod tests {
         builder.begcapsword("⠠", &rule("begcapsword 6"));
         builder.begcaps("⠠⠠", &rule("begcaps 6-6"));
         builder.endcaps("⠄", &rule("endcaps 3"));
-        let indicator = builder.build(&space_ctx()).unwrap();
+        let indicator = builder.build(&ctx()).unwrap();
 
         assert_eq!(
             pairs(&indicator.precompute("ABC-DEF")),
@@ -414,7 +440,7 @@ mod tests {
         builder.endcaps("⠄", &rule("endcaps 3"));
         builder.begcapsphrase("⠠⠠⠠", &rule("begcapsphrase 6-6-6"));
         builder.lencapsphrase(3);
-        let indicator = builder.build(&space_ctx()).unwrap();
+        let indicator = builder.build(&ctx()).unwrap();
 
         // Two words: below lencapsphrase, which also gates begcaps here (mirrors
         // liblouis capitalization.yaml, where lencapsphrase gates begcaps even though

@@ -9,13 +9,11 @@
 //! `attribute` naming the class that drives it (most commonly a custom class declared
 //! with `class`, or `digit`).
 //!
-//! [`Indicator`] shares its tier-selection logic with the built-in `capsletter`/
-//! `begcapsword`/... family in [`uppercase`](super::uppercase) — see
-//! [`class_indicator`](super::class_indicator) for how a run becomes a letter, word, or
-//! passage indicator. The one thing specific to this module is [`IndicatorBuilder::build`]
-//! deciding, per attribute name, what bounds a mode word: a `digit` run is its own word;
-//! any other custom class is bounded by `letter`, like uppercase minus the
-//! `capsmodechars` transparency (no generic opcode for that).
+//! [`Indicator`] indicates them like capitals, with
+//! [`class_indicator`](super::class_indicator). The one thing specific to this module is
+//! [`IndicatorBuilder::build`] deciding, per attribute, what keeps a mode word going: the
+//! digits, `litdigit`s and numeric mode characters for `digit`, the letters for any
+//! other mode.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,11 +23,12 @@ use crate::{
 };
 
 use super::class_indicator::ClassIndicator;
+use super::tiers::Tiers;
 
 /// Builder for [`Indicator`].
 #[derive(Debug)]
 pub struct IndicatorBuilder {
-    classes: HashMap<String, ClassIndicator>,
+    classes: HashMap<String, Tiers>,
     /// The `base` links, from the derived character to its base, such as "1" to "a" with
     /// `base digit 1 a`
     bases: HashMap<char, char>,
@@ -47,42 +46,43 @@ impl IndicatorBuilder {
         }
     }
 
+    /// A `base` rule: a character's first one counts
     pub fn base(&mut self, derived: char, base: char) {
-        self.bases.insert(derived, base);
+        self.bases.entry(derived).or_insert(base);
     }
 
     pub fn numeric_mode_chars(&mut self, chars: &str) {
         self.numeric_mode_chars.extend(chars.chars());
     }
 
-    fn class_mut(&mut self, name: &str) -> &mut ClassIndicator {
+    fn class_mut(&mut self, name: &str) -> &mut Tiers {
         self.classes
             .entry(name.to_string())
-            .or_insert_with(ClassIndicator::new)
+            .or_insert_with(Tiers::new)
     }
 
     pub fn modeletter(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).modeletter(dots, origin);
+        self.class_mut(name).letter(dots, origin);
     }
 
     pub fn begmodeword(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).begmodeword(dots, origin);
+        self.class_mut(name).word(dots, origin);
     }
 
     pub fn endmodeword(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).endmodeword(dots, origin);
+        self.class_mut(name).word_end(dots, origin);
     }
 
     pub fn begmode(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).begmode(dots, origin);
+        self.class_mut(name).begin(dots, origin);
     }
 
     pub fn endmode(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).endmode(dots, origin);
+        self.class_mut(name).end(dots, origin);
     }
 
     pub fn begmodephrase(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).begmodephrase(dots, origin);
+        self.class_mut(name).phrase_begin(dots, origin);
     }
 
     pub fn endmodephrase(
@@ -92,47 +92,37 @@ impl IndicatorBuilder {
         position: &Position,
         origin: &AnchoredRule,
     ) {
-        self.class_mut(name).endmodephrase(dots, position, origin);
+        self.class_mut(name).phrase_end(dots, position, origin);
     }
 
     pub fn lenmodephrase(&mut self, name: &str, len: usize) {
-        self.class_mut(name).lenmodephrase(len);
+        self.class_mut(name).phrase_length(len);
     }
 
     pub fn build(self, ctx: &TableContext) -> Option<Indicator> {
+        let classes = ctx.character_classes();
+        let class = |c: CharacterClass| classes.get(&c).unwrap_or_default();
         let classes: Vec<ClassIndicator> = self
             .classes
             .into_iter()
-            .map(|(name, mut indicator)| {
-                indicator.set_character_classes(ctx.character_classes().clone());
-                let active_chars = ctx
-                    .character_classes()
-                    .get(&CharacterClass::from(name.as_str()))
-                    .unwrap_or_default();
-                // A mode word goes on across letters, and a `digit` mode across digits
-                // and `litdigit`s, as in liblouis. Either way it also goes on across
-                // the base of one of its characters: with `base digit 1 a`, "1a" is one
-                // word that needs an `endmodeword` before the "a".
-                let mut letter_chars = if name == "digit" {
-                    &active_chars
-                        | &ctx
-                            .character_classes()
-                            .get(&CharacterClass::Litdigit)
-                            .unwrap_or_default()
+            .filter(|(_, tiers)| tiers.is_indicating())
+            .map(|(name, tiers)| {
+                let members = class(CharacterClass::from(name.as_str()));
+                // a `digit` mode word goes on across digits, `litdigit`s and the numeric
+                // mode characters, any other across letters
+                let word_chars = if name == "digit" {
+                    &(&members | &class(CharacterClass::Litdigit)) | &self.numeric_mode_chars
                 } else {
-                    ctx.character_classes()
-                        .get(&CharacterClass::Letter)
-                        .unwrap_or_default()
+                    class(CharacterClass::Letter)
                 };
-                letter_chars.extend(active_chars.iter().filter_map(|c| self.bases.get(c)));
-                if name == "digit" {
-                    indicator.mode_characters(self.numeric_mode_chars.clone());
-                }
-                indicator.active_characters(active_chars);
-                indicator.letter_characters(letter_chars);
-                indicator
+                ClassIndicator::new(
+                    tiers,
+                    members,
+                    word_chars,
+                    &self.bases,
+                    class(CharacterClass::Space),
+                )
             })
-            .filter(|indicator| indicator.is_indicating())
             .collect();
         if classes.is_empty() {
             None
@@ -155,7 +145,7 @@ impl Indicator {
         let mut result: Vec<(usize, ResolvedTranslation)> = self
             .classes
             .iter()
-            .flat_map(|class| class.precompute(&chars))
+            .flat_map(|class| class.indications(&chars))
             .collect();
         result.sort_by_key(|(pos, _)| *pos);
         result
@@ -288,10 +278,9 @@ mod tests {
     }
 
     #[test]
-    fn generic_custom_class_is_letter_bounded_and_needs_endmodeword_mid_word() {
-        // Unlike "digit" (self-bounded), a genuine custom class is letter-bounded, like
-        // uppercase: an active run ending mid-word (followed by another letter within the
-        // same word) needs an explicit endmodeword, and doesn't get one silently.
+    fn a_letter_without_the_attribute_neither_ends_nor_continues_a_mode() {
+        // as in liblouis: "x" doesn't carry the vowel mode, so it doesn't end the run, and
+        // as a letter it doesn't end the word either
         let mut b = IndicatorBuilder::new();
         b.begmodeword("vowel", "⠸", &rule("begmodeword vowel 6"));
         b.endmodeword("vowel", "⠐", &rule("endmodeword vowel 5"));
@@ -305,9 +294,12 @@ mod tests {
         let ctx = TableContext::new(cc, CharacterClasses::default(), Default::default());
         let indicator = b.build(&ctx).unwrap();
 
-        // "aeiox": vowel run "aeio" ends mid-word before the consonant 'x' -> endmodeword.
         let result = indicator.precompute("aeiox");
         assert_eq!(outputs_at(&result, 0), vec!["⠸"]);
-        assert_eq!(outputs_at(&result, 4), vec!["⠐"]);
+        assert!(outputs_at(&result, 4).is_empty());
+        // a vowel after it is in the same word, and the same run
+        let result = indicator.precompute("axe");
+        assert_eq!(outputs_at(&result, 0), vec!["⠸"]);
+        assert!(outputs_at(&result, 2).is_empty());
     }
 }

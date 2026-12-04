@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   splitting it. A table with only phrase indicators, such as `da-dk-g16`,
   indicates any emphasis with them, not only four words or more. This
   affects the Danish, Dutch and German tables most.
+- Capitals and modes are indicated where liblouis indicates them (#105,
+  ADR-0031), with the same engine as emphasis. A character that carries no
+  capitals, such as "%", a digit or an Arabic letter, neither starts nor
+  ends a capitals run: in "ABC%ABC" the capitals run on across the "%", and
+  in `ar-ar-g1` the Arabic letters after "HIMS" don't end its capitals.
+  `capsmodechars` split capitals words for a passage, as
+  "HUIS-TUIN-EN-KEUKEN-MIDDELTJES" in `nl-NL-g0`. Without `lencapsphrase`
+  or `lenmodephrase` there are no capitals or mode passages, as in liblouis,
+  rather than from two words on.
 - Back-translating a number, a cell that two `litdigit` rules define is read
   as the first one, as in liblouis. Tables that define their own digits
   before including `litdigits6Dots.uti` got the Western digit: with

@@ -146,6 +146,22 @@ impl Tiers {
         self.phrase_length = length;
     }
 
+    /// Only characters in the run get a letter indicator, not the others that carry it
+    pub fn letters_in_run_only(&mut self, in_run_only: bool) {
+        self.letters_in_run_only = in_run_only;
+    }
+
+    /// Words are split by spaces, rather than by the characters that neither carry the
+    /// indication nor keep a word going
+    pub fn words_by_spaces(&mut self, by_spaces: bool) {
+        self.words_by_spaces = by_spaces;
+    }
+
+    /// Whether there is a word indicator
+    pub fn has_word(&self) -> bool {
+        self.word.is_some()
+    }
+
     pub fn is_indicating(&self) -> bool {
         self.letter.is_some()
             || self.word.is_some()
