@@ -7,9 +7,9 @@
 //! - [`letter_characters`](ClassIndicator::letter_characters) — what bounds a mode word,
 //!   i.e. what a run can extend across without an explicit `endmode`-family close.
 //!   Uppercase is bounded by `letter` (plus [`mode_characters`](ClassIndicator::mode_characters),
-//!   e.g. a hyphen, as a transparent gap); `digit` is bounded by itself, so its
-//!   `endmode`/`endmodeword` structurally can never fire; any other custom class is
-//!   bounded by `letter`, like uppercase without the transparency carve-out.
+//!   e.g. a hyphen, as a transparent gap); `digit` by digits, `litdigit`s and the base
+//!   letters of digits (plus the numeric mode characters as a transparent gap); any other
+//!   custom class by `letter`.
 //!
 //! [`mode::IndicatorBuilder::build`](super::mode::IndicatorBuilder::build) picks the
 //! boundary by attribute name; `uppercase` sets its classes directly.
@@ -148,8 +148,8 @@ impl ClassIndicator {
         self.letter_chars = chars;
     }
 
-    /// Characters transparent to word-boundary detection (`capsmodechars` for uppercase; no
-    /// generic opcode sets this for any other mode).
+    /// Characters transparent to word-boundary detection (`capsmodechars` for uppercase,
+    /// `numericmodechars` and `midendnumericmodechars` for `digit`).
     pub(super) fn mode_characters(&mut self, chars: HashSet<char>) {
         self.mode_chars = chars;
     }

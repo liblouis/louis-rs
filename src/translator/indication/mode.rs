@@ -17,7 +17,7 @@
 //! any other custom class is bounded by `letter`, like uppercase minus the
 //! `capsmodechars` transparency (no generic opcode for that).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     parser::{AnchoredRule, CharacterClass, Position},
@@ -30,13 +30,29 @@ use super::class_indicator::ClassIndicator;
 #[derive(Debug)]
 pub struct IndicatorBuilder {
     classes: HashMap<String, ClassIndicator>,
+    /// The `base` links, from the derived character to its base, such as "1" to "a" with
+    /// `base digit 1 a`
+    bases: HashMap<char, char>,
+    /// The `numericmodechars` and `midendnumericmodechars`, which a `digit` mode goes on
+    /// across
+    numeric_mode_chars: HashSet<char>,
 }
 
 impl IndicatorBuilder {
     pub fn new() -> Self {
         Self {
             classes: HashMap::new(),
+            bases: HashMap::new(),
+            numeric_mode_chars: HashSet::new(),
         }
+    }
+
+    pub fn base(&mut self, derived: char, base: char) {
+        self.bases.insert(derived, base);
+    }
+
+    pub fn numeric_mode_chars(&mut self, chars: &str) {
+        self.numeric_mode_chars.extend(chars.chars());
     }
 
     fn class_mut(&mut self, name: &str) -> &mut ClassIndicator {
@@ -93,17 +109,25 @@ impl IndicatorBuilder {
                     .character_classes()
                     .get(&CharacterClass::from(name.as_str()))
                     .unwrap_or_default();
-                // "digit" is self-bounded (liblouis hardcodes this; a digit run is its own
-                // word). Everything else is letter-bounded, like uppercase minus the
-                // capsmodechars carve-out (no generic opcode for it). See class_indicator's
-                // module doc.
-                let letter_chars = if name == "digit" {
-                    active_chars.clone()
+                // A mode word goes on across letters, and a `digit` mode across digits
+                // and `litdigit`s, as in liblouis. Either way it also goes on across
+                // the base of one of its characters: with `base digit 1 a`, "1a" is one
+                // word that needs an `endmodeword` before the "a".
+                let mut letter_chars = if name == "digit" {
+                    &active_chars
+                        | &ctx
+                            .character_classes()
+                            .get(&CharacterClass::Litdigit)
+                            .unwrap_or_default()
                 } else {
                     ctx.character_classes()
                         .get(&CharacterClass::Letter)
                         .unwrap_or_default()
                 };
+                letter_chars.extend(active_chars.iter().filter_map(|c| self.bases.get(c)));
+                if name == "digit" {
+                    indicator.mode_characters(self.numeric_mode_chars.clone());
+                }
                 indicator.active_characters(active_chars);
                 indicator.letter_characters(letter_chars);
                 indicator
@@ -178,6 +202,33 @@ mod tests {
         let result = indicator.precompute("123 ");
         assert_eq!(outputs_at(&result, 0), vec!["⠼"]);
         assert!(outputs_at(&result, 3).is_empty());
+    }
+
+    #[test]
+    fn digit_mode_word_goes_on_across_the_base_letter_of_a_digit() {
+        // see the generic mode block of liblouis/tests/yaml/numericmode.yaml
+        let mut b = IndicatorBuilder::new();
+        b.begmodeword("digit", "⠼", &rule("begmodeword digit 3456"));
+        b.endmodeword("digit", "⠰", &rule("endmodeword digit 56"));
+        b.base('1', 'a');
+        b.numeric_mode_chars("-");
+        let cc = CharacterClasses::new(&[
+            (CharacterClass::Digit, &['1']),
+            (CharacterClass::Letter, &['a', 't']),
+        ]);
+        let ctx = TableContext::new(cc, CharacterClasses::default(), Default::default());
+        let indicator = b.build(&ctx).unwrap();
+
+        // "a" goes on with the word, so the mode ends before it
+        let result = indicator.precompute("1a");
+        assert_eq!(outputs_at(&result, 0), vec!["⠼"]);
+        assert_eq!(outputs_at(&result, 1), vec!["⠰"]);
+        // "t" ends the word
+        assert!(outputs_at(&indicator.precompute("1t"), 1).is_empty());
+        // a numeric mode character doesn't end it either
+        let result = indicator.precompute("1-1");
+        assert_eq!(outputs_at(&result, 0), vec!["⠼"]);
+        assert!(outputs_at(&result, 2).is_empty());
     }
 
     #[test]

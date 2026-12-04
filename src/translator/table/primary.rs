@@ -869,10 +869,12 @@ impl PrimaryTable {
                 Rule::Numericmodechars { chars } => {
                     builder.numeric_indicator.numericmodechars(chars);
                     builder.numeric_constrainer.numeric_mode();
+                    builder.mode_indicator.numeric_mode_chars(chars);
                 }
                 Rule::Midendnumericmodechars { chars } => {
                     builder.numeric_indicator.midendnumericmodechars(chars);
                     builder.numeric_constrainer.numeric_mode();
+                    builder.mode_indicator.numeric_mode_chars(chars);
                 }
                 Rule::Capsletter { dots, .. } => {
                     builder.type_constrainer.capsletter();
@@ -1289,6 +1291,7 @@ impl PrimaryTable {
                     derived,
                     base,
                 } => {
+                    builder.mode_indicator.base(*derived, *base);
                     if let Some(translation) = ctx.character_definitions().get(base).cloned() {
                         // Backward, as in liblouis, the derived character has no dots of
                         // its own: the dots give the base, which a capital sign uppercases.
