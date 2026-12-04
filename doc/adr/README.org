@@ -39,4 +39,4 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0028-by-order-attributes.org][ADR-0028]] | Warn about ~$w~ to ~$z~ until the tables no longer use them | ACCEPTED   |
 | [[file:0029-shipping-tables.org][ADR-0029]] | Ship the liblouis tables as a separate data crate, read through an in-memory table provider | PROPOSED   |
 | [[file:0030-license.org][ADR-0030]] | The LGPL and statically linked Rust code, and whether louis-rs can change its licence | DRAFT      |
-| [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | DRAFT      |
+| [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | PROPOSED   |

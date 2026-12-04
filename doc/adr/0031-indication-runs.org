@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* DRAFT ADR-0031: Emphasis, capitals and modes as one model of runs, words and passages
+* PROPOSED ADR-0031: Emphasis, capitals and modes as one model of runs, words and passages
 - Deciders :: CE
 - Date :: [2026-12-04 Fri]
 
