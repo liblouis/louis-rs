@@ -862,13 +862,8 @@ impl PrimaryTable {
                             &letter_dots,
                         )
                     {
-                        // not right after a letter, as liblouis takes it
-                        builder.insert_backward_indicator_between(
-                            &dots.to_string(),
-                            Some(PrimaryTableBuilder::not_after_letter()),
-                            None,
-                            rule,
-                        );
+                        // not right after a letter, and only before a letter or sign
+                        builder.insert_backward_letsign(&dots.to_string(), rule);
                         builder
                             .backward_numeric_constrainer
                             .nonumsign(&dots.to_string());
