@@ -2,24 +2,77 @@
 
 use std::iter::repeat_n;
 
-use crate::{parser::Direction, translator::ResolvedTranslation};
+use crate::{
+    parser::{Direction, Position, Rule},
+    translator::ResolvedTranslation,
+};
 
-/// The (consumed input length, output length) of every translation step of one stage -- all the
-/// position algorithms need.
-fn stage_lengths(steps: &[ResolvedTranslation], direction: Direction) -> Vec<(usize, usize)> {
-    steps
+/// A translation as the position algorithms see it
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TranslationLengths {
+    /// The length of the text the translation consumes
+    input: usize,
+    /// The length of what the translation writes
+    output: usize,
+    /// Whether the translation is an indicator that closes the text before it, such as `endemph`,
+    /// whose cells belong to the last character it closes rather than to the next one
+    closes: bool,
+}
+
+/// The lengths of every translation of one stage -- all the position algorithms need.
+fn stage_lengths(
+    translations: &[ResolvedTranslation],
+    direction: Direction,
+) -> Vec<TranslationLengths> {
+    translations
         .iter()
-        .map(|step| {
-            let (input, output) = (step.length(), step.output().chars().count());
+        .map(|translation| {
+            let (input, output) = (translation.length(), translation.output().chars().count());
             match direction {
-                Direction::Forward => (input, output),
-                Direction::Backward => (output, input),
+                Direction::Forward => TranslationLengths {
+                    input,
+                    output,
+                    closes: closes(translation.rule()),
+                },
+                Direction::Backward => TranslationLengths {
+                    input: output,
+                    output: input,
+                    closes: false,
+                },
             }
         })
         .collect()
 }
 
-pub(crate) fn compute_output_positions(translations: &[(usize, usize)]) -> Vec<usize> {
+/// The indicators written after the text they close: not an `endemphphrase` that comes
+/// before the last word
+fn closes(rule: Option<&Rule>) -> bool {
+    matches!(
+        rule,
+        Some(
+            Rule::Endemph { .. }
+                | Rule::Endemphword { .. }
+                | Rule::Endcaps { .. }
+                | Rule::Endcapsword { .. }
+                | Rule::Endmode { .. }
+                | Rule::Endmodeword { .. }
+                | Rule::Endemphphrase {
+                    position: Position::After,
+                    ..
+                }
+                | Rule::Endcapsphrase {
+                    position: Position::After,
+                    ..
+                }
+                | Rule::Endmodephrase {
+                    position: Position::After,
+                    ..
+                }
+        )
+    )
+}
+
+fn compute_output_positions(translations: &[TranslationLengths]) -> Vec<usize> {
     let mut output_positions: Vec<usize> = Vec::new();
     let mut output_offset: usize = 0;
     // An inserted, indicator-only unit (empty input) has no input char of its own to record a
@@ -27,10 +80,14 @@ pub(crate) fn compute_output_positions(translations: &[(usize, usize)]) -> Vec<u
     // skipping past it, so remember where such a run started until that char shows up.
     let mut pending_insertion_start: Option<usize> = None;
 
-    for &(input_len, output_len) in translations {
-        if input_len == 0 {
-            pending_insertion_start.get_or_insert(output_offset);
-        } else if output_len == 0 {
+    for translation in translations {
+        if translation.input == 0 {
+            // a closing indicator's cells go with the character before, whose position is
+            // already recorded
+            if !translation.closes {
+                pending_insertion_start.get_or_insert(output_offset);
+            }
+        } else if translation.output == 0 {
             // A deleted unit produces no output of its own, so liblouis leaves its input chars
             // pointing at the last cell already emitted -- the *preceding* character's -- rather
             // than at the next one. At the very start of the output there is no preceding cell,
@@ -38,26 +95,32 @@ pub(crate) fn compute_output_positions(translations: &[(usize, usize)]) -> Vec<u
             let position = pending_insertion_start
                 .take()
                 .unwrap_or_else(|| output_offset.saturating_sub(1));
-            output_positions.extend(repeat_n(position, input_len));
+            output_positions.extend(repeat_n(position, translation.input));
         } else {
             // every char a rule consumes points at where its output starts, as liblouis
             // fills `outputPos`: "above" as ⠁⠃⠧ is 5 times the ⠁
             let first = pending_insertion_start.take().unwrap_or(output_offset);
-            output_positions.extend(repeat_n(first, input_len));
+            output_positions.extend(repeat_n(first, translation.input));
         }
-        output_offset += output_len;
+        output_offset += translation.output;
     }
     output_positions
 }
 
-pub(crate) fn compute_input_positions(translations: &[(usize, usize)]) -> Vec<usize> {
+fn compute_input_positions(translations: &[TranslationLengths]) -> Vec<usize> {
     let mut input_positions: Vec<usize> = Vec::new();
     let mut input_offset: usize = 0;
 
-    for &(input_len, output_len) in translations {
-        // every cell of a rule points at where the rule starts, liblouis's `posMapping`
-        input_positions.extend(repeat_n(input_offset, output_len));
-        input_offset += input_len;
+    for translation in translations {
+        // every cell of a rule points at where the rule starts, liblouis's `posMapping`, and
+        // a closing indicator's at the last character it closes
+        let position = if translation.closes {
+            input_offset.saturating_sub(1)
+        } else {
+            input_offset
+        };
+        input_positions.extend(repeat_n(position, translation.output));
+        input_offset += translation.input;
     }
     input_positions
 }
@@ -75,7 +138,7 @@ pub struct PositionMap {
 }
 
 impl PositionMap {
-    /// Compose the positions of `stages`, the translation steps of every stage in execution
+    /// Compose the positions of `stages`, the translations of every stage in execution
     /// order, into a map between the original input of `input_len` chars and the final output.
     ///
     /// liblouis keeps one position mapping between the braille and the text, and only ever fills
@@ -93,8 +156,8 @@ impl PositionMap {
         let mut output_positions: Vec<usize> = (0..input_len).collect();
         let mut input_positions: Vec<usize> = (0..input_len).collect();
         let mut output_len = input_len;
-        for steps in stages {
-            let lengths = stage_lengths(steps, direction);
+        for translations in stages {
+            let lengths = stage_lengths(translations, direction);
             let (stage_output_positions, stage_input_positions) = match direction {
                 Direction::Forward => (
                     compute_output_positions(&lengths),
@@ -165,15 +228,20 @@ fn clamp_to_last(positions: &mut [usize], len: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::{AnchoredRule, RuleParser};
     use crate::translator::TranslationStage;
 
     fn translation(input: &str, output: &str) -> ResolvedTranslation {
         ResolvedTranslation::new(input, output, 0, TranslationStage::Main, None)
     }
 
-    /// The (input length, output length) pair the position algorithms actually consume.
-    fn align(input: &str, output: &str) -> (usize, usize) {
-        (input.chars().count(), output.chars().count())
+    /// The lengths the position algorithms actually consume.
+    fn align(input: &str, output: &str) -> TranslationLengths {
+        TranslationLengths {
+            input: input.chars().count(),
+            output: output.chars().count(),
+            closes: false,
+        }
     }
 
     fn forward_map(input_len: usize, stages: &[Vec<ResolvedTranslation>]) -> PositionMap {
@@ -412,6 +480,24 @@ mod tests {
         let map = forward_map(2, &[stage(&[("⠠", ""), ("⠓", "H")])]);
         assert_eq!(map.output_positions(), [0, 0]);
         assert_eq!(map.input_positions(), [1]);
+    }
+
+    #[test]
+    fn map_closing_indicator_to_the_last_character_it_closes() {
+        // "ab c" with "ab" in bold: the terminator after "b" belongs to the "b", so the
+        // space starts after it
+        let rule = AnchoredRule::new(
+            RuleParser::new("endemph bold 46-3").rule().unwrap(),
+            None,
+            0,
+        );
+        let endemph = ResolvedTranslation::new("", "⠘⠄", 0, TranslationStage::Main, rule);
+        let mut steps = stage(&[("a", "⠁"), ("b", "⠃")]);
+        steps.push(endemph);
+        steps.extend(stage(&[(" ", "⠀"), ("c", "⠉")]));
+        let map = forward_map(4, &[steps]);
+        assert_eq!(map.input_positions(), [0, 1, 1, 1, 2, 3]);
+        assert_eq!(map.output_positions(), [0, 1, 4, 5]);
     }
 
     #[test]

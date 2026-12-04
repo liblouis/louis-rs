@@ -525,9 +525,7 @@ impl CompiledRegexp {
                     at_start,
                     env,
                 );
-                self.add_thread(
-                    list, b, captured, consumed, sp, cp, input, at_start, env,
-                );
+                self.add_thread(list, b, captured, consumed, sp, cp, input, at_start, env);
             }
             Instruction::CaptureStart => self.add_thread(
                 list,
