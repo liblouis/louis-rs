@@ -28,7 +28,7 @@ Measured at louis-rs `1824892` against liblouis `de59b546` plus the open pull re
 | Fail                           | 482 (0.02%)    |
 | Expected failure               | 0.5%           |
 | Skipped                        | 2 323          |
-| Tables that compile            | all            |
+| Tables that compile            | all but one    |
 
 Forward and backward combined. "Expected failure" means tests liblouis itself marks as
 failing (`xfail`), and louis-rs fails them too. Going the other way, 29 tests that
@@ -61,7 +61,12 @@ done
 ```
 
 The few files it lists are fragments that only work when included in another table;
-liblouis can't compile them on their own either.
+liblouis can't compile them on their own either. The one exception is `ht-g1.utb`: it
+includes `fr-bfu-comp6-puncs-math.uti`, whose `base uppercase \x00C5 \x00e5` needs a
+definition of "å" that `ht-g1.utb` doesn't have. louis-rs refuses a `base` rule whose
+base character isn't defined; liblouis compiles the table, and translates "å" as
+`'\x00e5'`
+([liblouis/liblouis#2261](https://github.com/liblouis/liblouis/issues/2261)).
 
 ## Deliberate differences
 
