@@ -651,12 +651,14 @@ impl NoContractionsConstrainer {
 
 /// Finds the word at the cursor to show uncontracted, in computer braille, with
 /// `compbrlAtCursor` or `compbrlLeftCursor`, as liblouis does: the word the cursor is in, up
-/// to the next space, or only up to the cursor with `compbrlLeftCursor`; the space itself if
-/// the cursor is on one.
+/// to the next space, or only up to the cursor with `compbrlLeftCursor`; the whole run of
+/// spaces if the cursor is on a space, so a `repeated \s 0` doesn't squash the spaces being
+/// edited.
 ///
 /// Unlike liblouis, `repeated` rules next to the word are left alone: liblouis's limits
-/// there are off by one, so a `repeated \s 0` expands spaces inconsistently (its own
-/// `present_progressive.yaml` marks this `xfail`), and a `repword` can't reach into the word.
+/// there are off by one, so it keeps a run of spaces whole at some cursor positions and not
+/// at others (its own `present_progressive.yaml` marks those `xfail`), and a `repword` can't
+/// reach into the word.
 #[derive(Debug, Clone)]
 pub struct CursorWordConstrainer {
     pub character_classes: CharacterClasses,
@@ -695,19 +697,19 @@ impl CursorWordConstrainer {
             return None;
         }
         let is_space = |c: &char| self.character_classes.is_whitespace(*c);
-        if chars.get(cursor).is_some_and(is_space) {
-            return Some(cursor..cursor + 1);
-        }
+        // the run of spaces or of other characters the cursor is in
+        let on_space = chars.get(cursor).is_some_and(is_space);
+        let ends_run = |c: &char| is_space(c) != on_space;
         let start = chars[..cursor]
             .iter()
-            .rposition(is_space)
+            .rposition(ends_run)
             .map_or(0, |p| p + 1);
-        let end = if left {
+        let end = if left && !on_space {
             cursor
         } else {
             chars[cursor..]
                 .iter()
-                .position(is_space)
+                .position(ends_run)
                 .map_or(chars.len(), |p| cursor + p)
         };
         Some(start..end)
@@ -2099,6 +2101,10 @@ mod tests {
         assert!(!c.reaches_into_cursor_word(1, 3));
         assert!(c.joins_cursor_word_at(2));
         assert!(!c.joins_cursor_word_at(1));
+        // on a space, the word is the whole run of spaces
+        let c = constrainers.precompute("ab  cde f", &[], &options.clone().with_cursor_position(3));
+        let word: Vec<usize> = (0..9).filter(|&pos| c.in_cursor_word_at(pos)).collect();
+        assert_eq!(word, vec![2, 3]);
         // without the mode, there is no word at the cursor
         let c = constrainers.precompute(
             "ab  cde f",
