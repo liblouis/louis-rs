@@ -98,8 +98,10 @@ exact.
 Implemented in f2d1cd8, which answers the questions
 this ADR had left open:
 
-- *Results*: 5 fewer failures in the YAML suite and no new ones, and 3
-  tests marked ~xfail~ now pass. en-GB-g2 ⠇⠼⠁ is "£1", ⠇⠼⠃⠚ "£20",
+- *Results*: 5 fewer failures in the YAML suite and no new ones. 3
+  en-GB-g2 tests marked ~xfail~ that passed now fail as they do in
+  liblouis: ⠼⠛⠸⠌⠼⠁⠚ is "7/aj" in both, where the constrainer's guess
+  gave "7/10". en-GB-g2 ⠇⠼⠁ is "£1", ⠇⠼⠃⠚ "£20",
   and de-g0-detailed ⠼⠠⠑⠋ "'56". The cases the constrainer handled
   by refinement give what liblouis gives: Punjabi ⠅⠼ "ਕਣ", sk-g1 ⠨⠼⠼⠁
   "ĺ1" and ⠁⠨⠼ "aĺ", da-dk-g26 ⠼⠃⠘⠬⠁⠚ "2^10", hu-hu-g1 ⠨⠁⠼⠁ "A1",

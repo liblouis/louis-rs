@@ -14,8 +14,8 @@ $ louis translate en-us-g2.ctb "It's about the blind"
 
 > [!NOTE]
 > louis-rs is in beta and ready for wider testing: of the more than two million
-> assertions in liblouis's own test suite, it passes 99.9% of those liblouis passes,
-> and the library API follows semantic versioning.
+> assertions in liblouis's own test suite that liblouis passes, it passes all but
+> about 150, and the library API follows semantic versioning.
 > Try it on your own texts and tables, and [report what
 > breaks](https://github.com/liblouis/louis-rs/issues).
 

@@ -11,7 +11,7 @@ behave the same as liblouis, and if it doesn't, that's a bug:
 
 ## How close
 
-Measured at louis-rs `792c049` against liblouis `f1aacd88` plus the open pull requests
+Measured at louis-rs `8d4de3f` against liblouis `f1aacd88` plus the open pull requests
 [#2176](https://github.com/liblouis/liblouis/pull/2176),
 [#2190](https://github.com/liblouis/liblouis/pull/2190),
 [#2194](https://github.com/liblouis/liblouis/pull/2194),
@@ -27,13 +27,13 @@ that tests relying on liblouis's display fallback need. Without #2196 and #2197,
 |--------------------------------|----------------|
 | Assertions run                 | 2 242 770      |
 | Pass                           | **99.5%**      |
-| Fail                           | 149 (0.007%)   |
+| Fail                           | 143 (0.006%)   |
 | Expected failure               | 0.5%           |
 | Skipped                        | 2 323          |
 | Tables that compile            | all but one    |
 
 Forward and backward combined. "Expected failure" means tests liblouis itself marks as
-failing (`xfail`), and louis-rs fails them too. Going the other way, 31 tests that
+failing (`xfail`), and louis-rs fails them too. Going the other way, 28 tests that
 liblouis marks as failing pass in louis-rs, spread over 14 files. "Skipped" are tests
 louis-rs doesn't run, outside the other figures: the `display`, `hyphenate` and
 `hyphenateBraille` test modes, and the tests of liblouis's output buffer
@@ -116,8 +116,8 @@ counts are the `Failure` lines `check` prints for each file, rounded.
 | Tables                                | Failing | What goes wrong                                                                                                                                                                       |
 |---------------------------------------|--------:|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Russian (`ru`)                        |     ≈52 | Forward, the alphabet indicators repeat ("ВДНХ" gives ⠘⠘⠘⠺⠘⠘⠘⠙…, not ⠘⠘⠺⠙⠝⠓, and "HАH" ⠨⠓⠘⠘⠁⠨⠓): several zero-width `context` rules fire at one position, where liblouis fires one ([#107](https://github.com/liblouis/louis-rs/issues/107)). Backward, the negated `context` test that ends a sequence of capitals or Latin letters takes the cell after it, so ⠲ comes out as itself ("ВДНХ⠲"); a deliberate difference, see [liblouis#2252](https://github.com/liblouis/liblouis/issues/2252). |
-| German detailed (`de-g0-detailed`, `de-g1-detailed`), backward |      ≈8 | After a number, ⠠ is read as an apostrophe (⠼⠓⠠⠋⠁⠉⠓ gives "8'fach", not "8fach"). |
-| everything else                       |     ≈90 | Roughly 25 files, each with 20 failures or fewer.                                                                                                                                    |
+| German detailed (`de-g0-detailed`, `de-g1-detailed`), backward |       3 | After a number, ⠠ is read as an apostrophe (⠼⠓⠠⠋⠁⠉⠓ gives "8'fach", not "8fach"). |
+| everything else                       |     ≈85 | 24 files, each with 20 failures or fewer.                                                                                                                                    |
 
 **Backward translation** is where louis-rs is weakest. The word-boundary checks
 (`word_start` and friends) only work forward, and backward
