@@ -263,7 +263,7 @@ impl Translator {
         input: &str,
         options: &TranslationOptions,
     ) -> TranslationResult {
-        let (output, positions, emphasis) = self.0.translate_with_details(input, options);
+        let (output, positions, emphasis) = self.0.translate_with_options(input, options);
         let cursor_position = options
             .cursor_position()
             .map(|cursor| positions.cursor(cursor));

@@ -2312,13 +2312,6 @@ impl PrimaryTable {
             .collect()
     }
 
-    pub fn translate_with_options(&self, input: &str, options: &TranslationOptions) -> String {
-        self.trace(input, options)
-            .iter()
-            .map(|t| t.output())
-            .collect()
-    }
-
     fn translation_candidates(
         &self,
         input: &str,

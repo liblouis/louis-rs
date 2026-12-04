@@ -419,7 +419,7 @@ impl Test {
         {
             options = options.with_cursor_position(cursor);
         }
-        let (translated, positions, emphasis) = table.translate_with_details(&self.input, &options);
+        let (translated, positions, emphasis) = table.translate_with_options(&self.input, &options);
         let matched = translated == self.expected;
         if matched {
             if self.xfail.is_failure(direction) {

@@ -37,15 +37,6 @@ impl Transformation {
             Transformation::Display(t) => t.translate(input),
         }
     }
-
-    fn translate_with_options(&self, input: &str, options: &TranslationOptions) -> String {
-        match self {
-            Transformation::Pre(t) => t.translate(input),
-            Transformation::Primary(t) => t.translate_with_options(input, options),
-            Transformation::Post(t) => t.translate(input),
-            Transformation::Display(t) => t.translate(input),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -187,13 +178,35 @@ impl TranslationPipeline {
         options: &TranslationOptions,
     ) -> Vec<Vec<ResolvedTranslation>> {
         let mut input = input.to_string();
+        let mut options = options.clone();
         let mut result: Vec<Vec<ResolvedTranslation>> = Vec::new();
         for step in &self.steps {
-            let translations = step.trace(&input, options);
+            let translations = step.trace(&input, &options);
+            let emphasis = self.remap_emphasis(options.emphasis(), &input, &translations);
+            options = options.with_emphasis(emphasis);
             input = translations.iter().map(|t| t.output()).collect();
             result.push(translations);
         }
         result
+    }
+
+    /// The `emphasis` of `input` on the text that `translations` make of it: a `correct`
+    /// rule can change the text before the main stage reads it
+    fn remap_emphasis(
+        &self,
+        emphasis: &Emphasis,
+        input: &str,
+        translations: &Vec<ResolvedTranslation>,
+    ) -> Emphasis {
+        if emphasis.is_empty() {
+            return emphasis.clone();
+        }
+        let positions = PositionMap::from_trace(
+            input.chars().count(),
+            std::slice::from_ref(translations),
+            self.direction,
+        );
+        emphasis.remap(positions.input_positions())
     }
 
     pub fn translate(&self, input: &str) -> String {
@@ -204,17 +217,9 @@ impl TranslationPipeline {
         result
     }
 
-    pub fn translate_with_options(&self, input: &str, options: &TranslationOptions) -> String {
-        let mut result = input.to_string();
-        for step in &self.steps {
-            result = step.translate_with_options(&result, options);
-        }
-        result
-    }
-
     /// Translate `input`, map its positions to the positions of the output and, backward,
     /// find the emphasis of the output
-    pub fn translate_with_details(
+    pub fn translate_with_options(
         &self,
         input: &str,
         options: &TranslationOptions,
@@ -225,14 +230,14 @@ impl TranslationPipeline {
             |steps| steps.iter().map(|t| t.output()).collect(),
         );
         let positions = PositionMap::from_trace(input.chars().count(), &stages, self.direction);
-        let emphasis = self.emphasis(&stages);
+        let emphasis = self.output_emphasis(&stages);
         (output, positions, emphasis)
     }
 
     /// Backward, the emphasis that the indicators chosen in the main stage give the output.
     /// The stages after the main stage can change the text, so the emphasis of each
     /// character of the main stage's output is carried over to the characters it becomes.
-    fn emphasis(&self, stages: &[Vec<ResolvedTranslation>]) -> Option<Emphasis> {
+    fn output_emphasis(&self, stages: &[Vec<ResolvedTranslation>]) -> Option<Emphasis> {
         if self.direction != Direction::Backward {
             return None;
         }
@@ -254,6 +259,7 @@ impl TranslationPipeline {
 mod tests {
     use super::*;
 
+    use crate::EmphasisSpan;
     use crate::parser::RuleParser;
 
     fn parse_rule(source: &str) -> AnchoredRule {
@@ -330,26 +336,25 @@ mod tests {
     }
 
     #[test]
-    fn translate_with_details_matches_translate() {
+    fn emphasis_follows_the_text_a_correct_rule_changes() {
         let rules = [
-            parse_rule("always foo 123"),
-            parse_rule("always bar 456"),
-            parse_rule("noback correct \"baz\" \"bar\""),
-            parse_rule("noback pass2 @456 @1"),
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase b 12"),
+            parse_rule("lowercase c 14"),
             parse_rule("space \\s 0"),
+            parse_rule("emphclass italic"),
+            parse_rule("begemphword italic 46"),
+            parse_rule("noback correct \"a\" \"abc\""),
         ];
         let pipeline = TranslationPipeline::compile(&rules, Direction::Forward).unwrap();
-        let options = TranslationOptions::default();
-        for input in ["foobaz", "foobar", "  ", "🐂", ""] {
-            assert_eq!(
-                pipeline.translate_with_details(input, &options).0,
-                pipeline.translate_with_options(input, &options)
-            );
-        }
+        // "b" is in italics, and stays so once "a" has become "abc"
+        let options = TranslationOptions::default()
+            .with_emphasis([EmphasisSpan::new("italic", 2..3)].into_iter().collect());
+        assert_eq!(pipeline.translate_with_options("a b", &options).0, "⠁⠃⠉⠀⠨⠃");
     }
 
     #[test]
-    fn translate_with_details_composes_stages() {
+    fn translate_with_options_composes_stages() {
         let rules = [
             parse_rule("always foo 123"),
             parse_rule("always bar 456"),
@@ -358,7 +363,7 @@ mod tests {
         ];
         let pipeline = TranslationPipeline::compile(&rules, Direction::Forward).unwrap();
         let (output, positions, _) =
-            pipeline.translate_with_details("foobaz", &TranslationOptions::default());
+            pipeline.translate_with_options("foobaz", &TranslationOptions::default());
         assert_eq!(output, "⠇⠸");
         assert_eq!(positions.output_positions(), [0, 0, 0, 1, 1, 1]);
         assert_eq!(positions.input_positions(), [0, 3]);
@@ -367,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn translate_with_details_counts_the_context_a_star_action_consumes() {
+    fn translate_with_options_counts_the_context_a_star_action_consumes() {
         let rules = [
             parse_rule("letter a 1"),
             parse_rule("letter b 12"),
@@ -377,7 +382,7 @@ mod tests {
         ];
         let pipeline = TranslationPipeline::compile(&rules, Direction::Forward).unwrap();
         let (output, positions, _) =
-            pipeline.translate_with_details("abc", &TranslationOptions::default());
+            pipeline.translate_with_options("abc", &TranslationOptions::default());
         assert_eq!(output, "⠁⠉");
         // the dropped "b" shares the "a"'s cell, and the "c" keeps its own
         assert_eq!(positions.output_positions(), [0, 0, 1]);
@@ -439,7 +444,7 @@ mod tests {
 
         // a one-to-one stage must leave the positions alone
         let options = TranslationOptions::default();
-        let (output, _, _) = forward.translate_with_details("a", &options);
+        let (output, _, _) = forward.translate_with_options("a", &options);
         assert_eq!(output, "A");
     }
 }
