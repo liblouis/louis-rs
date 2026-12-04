@@ -1,0 +1,136 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* DRAFT ADR-0032: Back-translated number mode from the rules applied
+- Deciders :: CE
+- Date :: [2026-12-04 Fri]
+
+Technical Story: [[https://github.com/liblouis/louis-rs/issues/95][#95]], step 5 of [[https://github.com/liblouis/louis-rs/issues/108][#108]].
+
+** Context and Problem Statement
+
+Back-translating, a cell can be a digit or a letter, and a sign can
+start, continue or end a number, depending on whether the text is in
+number mode at that point. louis-rs decides number mode before
+translation: ~BackwardNumericConstrainer~ walks the cells once and sets
+~PreferDigit~ on the cells it takes for digits ([[file:0006-backward-indication-events.org][ADR-0006]]). That rests on
+the assumption that number mode follows from the cells alone.
+
+It does where the number sign's cell means nothing else. In many tables
+it means something else as well, and then whether it starts a number
+depends on which rules were chosen for the cells before it. liblouis
+keeps number mode as state in its translation loop, set by the rules it
+applies (~itsANumber~ in ~lou_backTranslateString.c~):
+
+- a ~numsign~, a ~multind~ that contains one, or a ~begnum~ starts a
+  number;
+- a digit continues it, and a character written after a digit that is
+  neither a digit nor a numeric mode character ends it;
+- a space, ~endnum~, ~nonumsign~, ~letsign~, ~nocontractsign~, a
+  capital indicator or ~begcomp~ ends it.
+
+While in number mode, a digit cell is read as the digit alone, rather
+than as the start of a longer rule, and ~endnum~ applies only in a
+number and before a cell that isn't a digit.
+
+Because the constrainer decides before any rule is chosen, it can only
+guess where those rules would apply, and each wrong guess has been
+fixed with a refinement of its own: rules that apply only after a
+letter (Punjabi ~midendword ਣ 3456~, #57), a number sign inside a
+longer rule (sk-g1 ~context [@5-46-3456] "#"~), numeric mode
+characters of several cells (#55, da-dk ~^~), and which cells count as
+letters. None of these can be exact, and some cases can't be guessed
+from the cells at all. In liblouis's YAML suite:
+
+- en-GB-g2 ⠇⠼⠁ is "£1": ~begnum £~ is ⠇, which is also "l". The
+  constrainer takes ⠼ after a letter cell for the ~midendword ble 3456~
+  of en-GB, not for a number sign, so ⠁ stays "a"; the translation then
+  chooses ~begnum £~ and ~numsign~ after all, and gives "£a". All 3
+  backward failures of ~en-GB-g2.yaml~ are this case.
+
+The number opcodes would also be simpler with one source of number
+mode. Today ~endnum~ asks the constrainer, and ~begnum~, ~midnum~ and
+~decpoint~ use trie transitions on cell classes, as liblouis does.
+Moving ~begnum~ to the constrainer breaks tables where its cell is also
+a letter (en-GB ⠇⠑⠧⠑⠇ "£5vel", German ⠾⠬⠋ "stie6"), because the
+constrainer starts a number wherever the cell could start one; see
+[[https://github.com/liblouis/louis-rs/issues/95#issuecomment-7408800994][the comment on #95]].
+
+How should back-translation know whether it is in number mode?
+
+** Decision Drivers
+
+- The same output as liblouis where it follows from the table
+  ([[file:0018-parity-or-migration-path.org][ADR-0018]]).
+- Precomputed, read-only information where it can be computed before
+  translation ([[file:0005-precomputed-indication-events.org][ADR-0005]], [[file:0006-backward-indication-events.org][ADR-0006]]); no state in the loop that
+  can't be derived from what was chosen so far.
+- One source of number mode for every rule that depends on it.
+- No change to forward translation, where number mode follows from the
+  text.
+- No measurable slowdown of back-translation.
+
+** Considered Options
+
+1. *Keep the constrainer and refine it per case*, as so far.
+2. *Number mode from the translations chosen so far.* At each position
+   the loop derives number mode from the translations it has chosen,
+   as it already derives the text written so far for the look-behind
+   of backward rules (liblouis's ~back_setBefore~). The rules that
+   depend on number mode ask it: a digit cell in a number is read as
+   the digit, and ~endnum~, ~nonumsign~ and, if it helps, ~begnum~,
+   ~midnum~ and ~decpoint~ apply according to it.
+   ~BackwardNumericConstrainer~ goes away.
+3. *Translate twice.* Translate once with the constrainer, derive
+   number mode from the rules chosen, and translate again with that.
+   Converges in the common case, but not necessarily, and doubles the
+   cost.
+
+** Decision Outcome
+
+Not yet decided. Option 2 is the candidate: it is what liblouis does,
+it makes every number opcode ask the same thing, and it replaces a
+guess with a function of the rules chosen. Option 3 doubles the cost
+and is still not exact; option 1 keeps accumulating refinements that
+can't be exact.
+
+Before deciding, a prototype of option 2 should answer:
+
+- *Results*: the YAML suite, and the cases the constrainer gets wrong
+  or right by refinement: en-GB-g2 ⠇⠼⠁ "£1", en-us-g2 ⠠⠶⠼⠁⠶⠄ "[1]" and ⠁⠶⠼⠁ "aggblea", Punjabi
+  ~midendword ਣ 3456~, sk-g1 "#", da-dk "2^10".
+- *Shape*: whether number mode can be a function of the translations
+  so far, recomputed or folded as the loop advances, rather than a
+  variable the loop sets, so that ~trace~ stays readable and the
+  information stays derived.
+- *Scope*: which of ~begnum~, ~midnum~, ~decpoint~ and ~endnum~ move
+  to it, and whether the tables need "." and "," declared as
+  ~midendnumericmodechars~ for a number to go on across them (en-US,
+  en-GB, es and pt declare none).
+- *Cost*: the time back-translation takes with and without it.
+- *Other modes*: backward capitals and no-contraction mode have the
+  same structure in liblouis (~allUpper~, ~noContractMode~); whether
+  they should follow later.
+
+*** Positive Consequences
+
+- Number mode back-translated as liblouis does, from the rules
+  applied, without guesses about rules that may or may not win.
+- One source of number mode for every number opcode.
+- ~BackwardNumericConstrainer~ and its refinements go.
+
+*** Negative Consequences
+
+- Back-translation depends on one more thing the loop has chosen,
+  beside the text written so far; [[file:0006-backward-indication-events.org][ADR-0006]]'s premise no longer holds
+  for number mode.
+- Number mode can no longer be tested on its own, from the cells, but
+  only through translation.
+
+** Links
+
+- Amends [[file:0006-backward-indication-events.org][ADR-0006]] for number mode
+- [[https://github.com/liblouis/louis-rs/issues/95][#95]], with the uniform model of the number opcodes in its comments
+- ~src/translator/position_constraints.rs~: ~BackwardNumericConstrainer~
+- liblouis ~lou_backTranslateString.c~: ~itsANumber~, ~back_selectRule~

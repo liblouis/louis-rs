@@ -40,3 +40,4 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0029-shipping-tables.org][ADR-0029]] | Ship the liblouis tables as a separate data crate, read through an in-memory table provider | PROPOSED   |
 | [[file:0030-license.org][ADR-0030]] | The LGPL and statically linked Rust code, and whether louis-rs can change its licence | DRAFT      |
 | [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | ACCEPTED   |
+| [[file:0032-backward-number-mode.org][ADR-0032]] | Back-translated number mode from the rules applied | DRAFT      |
