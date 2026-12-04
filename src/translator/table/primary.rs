@@ -1292,6 +1292,10 @@ impl PrimaryTable {
                     base,
                 } => {
                     builder.mode_indicator.base(*derived, *base);
+                    if name == "uppercase" {
+                        builder.trie.lowercase(*derived, *base);
+                        builder.nocross_trie.lowercase(*derived, *base);
+                    }
                     if let Some(translation) = ctx.character_definitions().get(base).cloned() {
                         // Backward, as in liblouis, the derived character has no dots of
                         // its own: the dots give the base, which a capital sign uppercases.
@@ -4328,6 +4332,24 @@ mod tests {
         .unwrap();
         assert_eq!(table.translate("⠼⠁⠖⠃"), "1+2");
         assert_eq!(table.translate("⠼⠁⠖⠀⠃"), "1+ b");
+    }
+
+    #[test]
+    fn rule_matches_an_uppercase_letter_by_its_base() {
+        // as in tr-g2.ctb: the Unicode lowercase of "İ" is "i" and a combining dot, so only
+        // the table's `base uppercase` says it is "i"
+        let rules = [
+            parse_rule("lowercase i 24"),
+            parse_rule("lowercase n 1345"),
+            parse_rule("base uppercase İ i"),
+            parse_rule("capsletter 6"),
+            parse_rule("always in 35"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("İn"), "⠠⠔");
     }
 
     #[test]

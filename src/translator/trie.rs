@@ -1,6 +1,6 @@
 //! Store and find simple translation rules using a prefix tree ([Trie](https://en.wikipedia.org/wiki/Trie))
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::{
     parser::{AnchoredRule, CharacterClass, CharacterClasses, Direction},
@@ -153,19 +153,8 @@ struct TrieNode {
 }
 
 impl TrieNode {
-    fn char_transition(&self, c: char, case_sensitive: bool) -> Option<&TrieNode> {
-        if case_sensitive {
-            self.transitions.get(&ResolvedTransition::Character(c))
-        } else if c.to_lowercase().count() != 1 {
-            // FIXME: we ignore characters that do not map to a single
-            // character lowercase character
-            None
-        } else {
-            // case insensitive character transition
-            let lowercase = c.to_lowercase().next().unwrap();
-            self.transitions
-                .get(&ResolvedTransition::Character(lowercase))
-        }
+    fn char_transition(&self, c: char) -> Option<&TrieNode> {
+        self.transitions.get(&ResolvedTransition::Character(c))
     }
 }
 
@@ -185,6 +174,10 @@ pub struct Trie {
     /// being lowercased first. Needed for `comp6`, where `comp6 a 1` and `comp6 A 17`
     /// are independent rules.
     case_sensitive: bool,
+    /// The lowercase of each uppercase character with a `base uppercase` rule, which the
+    /// table gives and Unicode might not: Turkish "İ" is "i", where Unicode gives "i" and a
+    /// combining dot.
+    lowercase: HashMap<char, char>,
     /// Resolves [`Transition::BegWord`]. Empty for forward tries, which never insert it.
     beg_word: BegWordScanner,
     /// Resolves [`Transition::EndWord`] and [`Transition::ContinuesWord`]. Empty for forward
@@ -202,6 +195,7 @@ impl Trie {
             lookahead_classes: CharacterClasses::default(),
             lookbehind_classes: CharacterClasses::default(),
             case_sensitive: false,
+            lowercase: HashMap::new(),
             beg_word: BegWordScanner::default(),
             end_word: EndWordScanner::default(),
             standing_alone: StandingAloneScanner::default(),
@@ -237,6 +231,26 @@ impl Trie {
         Trie {
             standing_alone,
             ..self
+        }
+    }
+
+    /// Records the lowercase of `uppercase`, from a `base uppercase` rule.
+    pub fn lowercase(&mut self, uppercase: char, lowercase: char) {
+        self.lowercase.insert(uppercase, lowercase);
+    }
+
+    /// The character a rule is looked up by: the lowercase of `c`, unless the trie is case
+    /// sensitive. Without a `base uppercase` rule for `c` that is its Unicode lowercase,
+    /// and nothing if that is more than one character.
+    fn lookup_char(&self, c: char) -> Option<char> {
+        if self.case_sensitive {
+            Some(c)
+        } else if let Some(lowercase) = self.lowercase.get(&c) {
+            Some(*lowercase)
+        } else {
+            let mut lowercase = c.to_lowercase();
+            // the first character, if there is no second
+            lowercase.next().filter(|_| lowercase.next().is_none())
         }
     }
 
@@ -407,7 +421,7 @@ impl Trie {
         let c = chars.next();
         if let Some(c) = c {
             let bytes = c.len_utf8();
-            if let Some(node) = node.char_transition(c, self.case_sensitive) {
+            if let Some(node) = self.lookup_char(c).and_then(|c| node.char_transition(c)) {
                 // lookbehind checks sit before the characters of a rule, so `preceding`
                 // needn't grow as they are consumed
                 matching_rules.extend(self.find_translations_from_node(
