@@ -2,9 +2,9 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* DRAFT ADR-0009: Isolated single-letter capitalization: capsletter vs. begcapsword tier selection
+* PROPOSED ADR-0009: Isolated single-letter capitalization: capsletter vs. begcapsword tier selection
 - Deciders :: CE
-- Date :: [2026-08-18 Tue]
+- Date :: [2026-08-18 Tue], revised [2026-12-04 Fri] for [[file:0031-indication-runs.org][ADR-0031]]
 
 ** Context and Problem Statement
 
@@ -57,13 +57,9 @@ leaks through unconverted.
 
 ~"kW kVA hPa"~ expects ~⠅⠘⠺ ⠅⠘⠧⠁ ⠓⠨⠏⠁~: the lone capital in ~"kW"~
 (word boundary follows) gets /45/, the lone capital in ~"hPa"~ (more
-letters follow) gets /46/ — exactly the ~needs_close~ signal
-~upper_runs()~ already computes. Looked like the fix: ~emit_whole_word()~
-and ~emit_run()~ (~src/translator/indication/uppercase.rs~) both check
-~letter_count == 1~ and jump to ~capsletter~ before ever consulting
-~begcapsword~/~needs_close~; reordering so a run that doesn't need
-closing prefers ~begcapsword~ regardless of length looked like a
-strict generalization.
+letters follow) gets /46/. That looked like a general rule: a run of
+one capital that doesn't end inside its word takes the word indicator,
+even where the table has a letter indicator.
 
 Prototyped and run against the full corpus (2,221,658 tests) — *wrong*
 as a general rule. Regressed dozens of unrelated tables, with zero
@@ -120,12 +116,14 @@ isolated single-letter word.
 3. *Status quo* — accept as a known limitation. Zero risk and cost,
    doesn't solve the goal.
 
-4. *New louis-rs table extension* — a declarative opt-in signal (e.g.
-   ~#-single-letter-caps-tier: begcapsword~) letting a table request
-   the word tier for non-closing single-letter runs explicitly. Zero
-   blast radius on tables that don't opt in; lets the German hack be
-   deleted upstream once implemented. Not liblouis-compatible unless
-   liblouis adopts the same directive.
+4. *A new opcode, in liblouis and louis-rs* — a flag a table sets to
+   have a single capital announced as a word of one letter, with
+   ~begcapsword~, unless a lowercase letter follows directly, which
+   keeps ~capsletter~. [[https://github.com/liblouis/liblouis/pull/2201][liblouis#2201]] proposes it as ~singlecapsword~
+   and replaces the German ~context~/~pass2~ rules with it. Opt-in, so
+   no other table changes. In louis-rs it is one more property of
+   ~Tiers~: step 2 turns a letter indicator into a word indicator
+   where the next character isn't lowercase.
 
 5. *Structural fix: interleave context-pattern application with
    indicator computation* — liblouis's loop applies ~context~ rules
@@ -142,22 +140,69 @@ isolated single-letter word.
    ~pass2~ hack (caps and numeric) from ~de-g0-core.uti~ once option 4
    or 5 lands. Not standalone; depends on one of them landing first.
 
+7. *A table rule for what both engines emit* — louis-rs emits
+   /46-ad/ where liblouis emits /46-ad-46/ or /ad-46/. One more rule
+   in ~de-g0-core.uti~, ~noback pass2 @46-ad @45~, collapses it to /45/
+   with either engine, and changes nothing in liblouis, where the
+   existing rules match first ([[https://github.com/liblouis/liblouis/pull/2194][liblouis#2194]]).
+
 ** Decision Outcome
 
-Not yet decided. Option 2 — the "obvious general fix" — is now known
-wrong. The live choice is between option 3 (accept the gap), option 4
-(a new declarative extension: scoped and low-risk, diverges from
-strict liblouis compatibility), and option 5 (a deeper architectural
-change: unscoped, would make the feature compose the way the table
-author intended, but touches a boundary deliberately decoupled for
-reasons already documented in this file).
+Chosen option: 7 for now, and 4 once liblouis has the opcode; option 3
+for the engine.
+
+[[file:0031-indication-runs.org][ADR-0031]] made the indication engine follow liblouis's steps: a run
+of one character that carries the indication takes the letter
+indicator where the table has one. That is the default option 2 would
+change, and the tables in the evidence table above rely on it, so the
+engine's default stays as it is. The re-entrant second /46/ (option 1)
+stays out as well: it would need the ~context~ rules and the
+indicators to share state per position, which [[file:0005-precomputed-indication-events.org][ADR-0005]] rules out.
+Option 5 would be the same coupling in a more general form.
+
+Option 4 is what the German tables mean: a single capital is a word of
+one letter. It is a new opcode, so it needs liblouis's agreement and
+both implementations, and the German tables can only use it once
+liblouis has it. [[https://github.com/liblouis/liblouis/pull/2201][liblouis#2201]] also shows what the marker rules get
+wrong in liblouis too: the marker leaks where a rule emits a prefix or
+a contraction, the character before the capital loses its own
+translation, and some capitals are missed.
+
+Until then, option 7 keeps the German tables working in both engines
+with one more ~pass2~ rule, as [[file:0018-parity-or-migration-path.org][ADR-0018]] prefers: with
+[[https://github.com/liblouis/liblouis/pull/2194][liblouis#2194]], ~de-g0-detailed-specs.yaml~ and
+~de-g1-detailed-specs.yaml~ have no forward failures left; without it,
+60 each. Once option 4 is in both, the marker rules and this one go
+(option 6).
+
+*** Positive Consequences
+
+- The engine keeps liblouis's tier choice for every table that doesn't
+  opt in.
+- No louis-rs-only opcode or directive, and no state shared between
+  ~context~ rules and indicators.
+- With the opcode, the German tables say what they mean, and the
+  marker rules go.
+
+*** Negative Consequences
+
+- Until the opcode lands, the German tables keep their marker rules,
+  with what liblouis#2201 lists against them, and one more ~pass2~
+  rule that only matters for louis-rs.
+- The opcode is one more rule for choosing a tier, which liblouis and
+  louis-rs both have to carry.
+- Until liblouis#2194 is merged, louis-rs announces a single capital in
+  ~de-g0-detailed~ and ~de-g1-detailed~ with ⠨ followed by the marker,
+  a Private Use Area character.
 
 ** Links
 
 - [[file:0005-precomputed-indication-events.org][ADR: Pre-compute indication events before translation]] — the
   architecture this problem sits on top of
-- ~src/translator/indication/uppercase.rs~ — ~emit_whole_word~,
-  ~emit_run~, ~upper_runs~ (the ~needs_close~ signal)
+- [[file:0031-indication-runs.org][ADR-0031]] — the engine that chooses the letter indicator for a run
+  of one character, in ~src/translator/indication/tiers.rs~
+- [[https://github.com/liblouis/liblouis/pull/2194][liblouis#2194]] — the ~pass2~ rule of option 7
+- [[https://github.com/liblouis/liblouis/pull/2201][liblouis#2201]] — the ~singlecapsword~ opcode of option 4
 - ~src/translator/table/multipass.rs~ — verified working correctly in
   isolation against a synthetic ~46-ad-46 -> 45~ pass2 rule
 - ~/home/eglic/src/liblouis/tables/de-g0-core.uti:665-676~ — the
