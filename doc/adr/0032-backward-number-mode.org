@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* DRAFT ADR-0032: Back-translated number mode from the rules applied
+* PROPOSED ADR-0032: Back-translated number mode from the rules applied
 - Deciders :: CE
 - Date :: [2026-12-04 Fri]
 
@@ -89,29 +89,49 @@ How should back-translation know whether it is in number mode?
 
 ** Decision Outcome
 
-Not yet decided. Option 2 is the candidate: it is what liblouis does,
-it makes every number opcode ask the same thing, and it replaces a
-guess with a function of the rules chosen. Option 3 doubles the cost
-and is still not exact; option 1 keeps accumulating refinements that
-can't be exact.
+Chosen option: 2. It is what liblouis does, every number opcode that
+depends on number mode asks the same thing, and a guess is replaced by
+a function of the rules chosen. Option 3 doubles the cost and is still
+not exact; option 1 keeps accumulating refinements that can't be
+exact.
 
-Before deciding, a prototype of option 2 should answer:
+A prototype on the branch ~backward-number-mode~ answers the questions
+this ADR had left open:
 
-- *Results*: the YAML suite, and the cases the constrainer gets wrong
-  or right by refinement: en-GB-g2 ⠇⠼⠁ "£1", en-us-g2 ⠠⠶⠼⠁⠶⠄ "[1]" and ⠁⠶⠼⠁ "aggblea", Punjabi
-  ~midendword ਣ 3456~, sk-g1 "#", da-dk "2^10".
-- *Shape*: whether number mode can be a function of the translations
-  so far, recomputed or folded as the loop advances, rather than a
-  variable the loop sets, so that ~trace~ stays readable and the
-  information stays derived.
-- *Scope*: which of ~begnum~, ~midnum~, ~decpoint~ and ~endnum~ move
-  to it, and whether the tables need "." and "," declared as
-  ~midendnumericmodechars~ for a number to go on across them (en-US,
-  en-GB, es and pt declare none).
-- *Cost*: the time back-translation takes with and without it.
-- *Other modes*: backward capitals and no-contraction mode have the
-  same structure in liblouis (~allUpper~, ~noContractMode~); whether
-  they should follow later.
+- *Results*: 5 fewer failures in the YAML suite and no new ones, and 3
+  tests marked ~xfail~ now pass. en-GB-g2 ⠇⠼⠁ is "£1", ⠇⠼⠃⠚ "£20",
+  and de-g0-detailed ⠼⠠⠑⠋ "'56". The cases the constrainer handled
+  by refinement give what liblouis gives: Punjabi ⠅⠼ "ਕਣ", sk-g1 ⠨⠼⠼⠁
+  "ĺ1" and ⠁⠨⠼ "aĺ", da-dk-g26 ⠼⠃⠘⠬⠁⠚ "2^10", hu-hu-g1 ⠨⠁⠼⠁ "A1",
+  en-us-g2 ⠠⠶⠼⠁⠶⠄ "[1]". Punjabi ⠼⠼⠁ is now "੧", as in liblouis,
+  where the constrainer gave "ਅ".
+- *Shape*: number mode is a function of the translations chosen so
+  far, ~NumberMode::in_number~, like ~follows_joinword~. It finds the
+  last translation that starts or ends a number; after one that starts
+  it, every translation from the first digit on must end in a digit or
+  a numeric mode character. There is no variable in the loop. The scan
+  goes back no further than that translation, usually the last space.
+- *Scope*: number mode decides whether a digit cell is read as its
+  digit, and whether ~endnum~ applies, before a cell that isn't a
+  digit. ~partword~ doesn't ask number mode: as in liblouis, it doesn't
+  apply after a digit, whatever the mode; asking number mode instead
+  broke ~da-dk-g28~, where ~begnum km~ starts a number that no digit
+  follows. ~begnum~, ~midnum~ and ~decpoint~ keep their checks on the
+  cells around them, as in liblouis. No table needs "." or "," declared
+  as numeric mode characters for its tests.
+- *Cost*: none measurable; the whole suite takes the same time, within
+  the noise of a few percent.
+- *Other modes*: not tried. Backward capitals and no-contraction mode
+  have the same structure in liblouis and could follow the same way;
+  each needs its own prototype.
+
+~BackwardNumericConstrainer~ and ~Constraint::PreferDigit~ are removed,
+with the refinements they carried.
+
+A consequence that follows from the table: en-GB-g2 ⠇⠑⠧⠑⠇ is "£5vel",
+as in liblouis, where the constrainer gave "£evel". ~begnum £ 123~
+takes the "l" of "level" before a cell that is also a digit; that is
+for the table to resolve.
 
 *** Positive Consequences
 
@@ -132,5 +152,5 @@ Before deciding, a prototype of option 2 should answer:
 
 - Amends [[file:0006-backward-indication-events.org][ADR-0006]] for number mode
 - [[https://github.com/liblouis/louis-rs/issues/95][#95]], with the uniform model of the number opcodes in its comments
-- ~src/translator/position_constraints.rs~: ~BackwardNumericConstrainer~
+- ~src/translator/table/number_mode.rs~: ~NumberMode~
 - liblouis ~lou_backTranslateString.c~: ~itsANumber~, ~back_selectRule~

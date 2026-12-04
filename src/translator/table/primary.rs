@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use super::number_mode::{NumberMode, NumberModeBuilder};
 use log::warn;
 
 use crate::{
@@ -27,12 +28,11 @@ use crate::{
         match_pattern::{MatchPatterns, MatchPatternsBuilder},
         position_constraints::{
             BackwardCapsPassageConstrainer, BackwardNoContractConstrainerBuilder,
-            BackwardNumericConstrainerBuilder, CapsNoContConstrainerBuilder,
-            ComputerBrailleConstrainer, Constrainer, Constrainers, Constraint,
-            CursorWordConstrainer, HyphenationConstrainerBuilder, JoinConstrainerBuilder,
-            NoContConstrainerBuilder, NoContractionsConstrainer, NumericConstrainerBuilder,
-            PositionConstraints, PunctuationConstrainerBuilder, RepwordConstrainerBuilder,
-            TypeConstrainerBuilder,
+            CapsNoContConstrainerBuilder, ComputerBrailleConstrainer, Constrainer, Constrainers,
+            Constraint, CursorWordConstrainer, HyphenationConstrainerBuilder,
+            JoinConstrainerBuilder, NoContConstrainerBuilder, NoContractionsConstrainer,
+            NumericConstrainerBuilder, PositionConstraints, PunctuationConstrainerBuilder,
+            RepwordConstrainerBuilder, TypeConstrainerBuilder,
         },
         standing_alone::StandingAloneScanner,
         table::TableContext,
@@ -116,12 +116,8 @@ pub struct PrimaryTable {
     compbrl_words: Option<computer_braille::CompbrlWords>,
     /// Forward, finds the word at the cursor (`compbrlAtCursor`)
     direction: Direction,
-    /// Backward-only: overrides the trie's default (letter) reading for a braille cell
-    /// that is shared between a digit and a letter, keyed by the cell itself. Consulted
-    /// only inside a `numsign` span (see [`Constraint::PreferDigit`]).
-    ///
-    /// [`Constraint::PreferDigit`]: crate::translator::position_constraints::Constraint::PreferDigit
-    backward_digit_overrides: HashMap<char, ResolvedTranslation>,
+    /// Backward, whether the text is in a number and how its digits are read
+    number_mode: NumberMode,
     /// Rewrite the translations chosen, see [`Rewriters`].
     rewriters: Rewriters,
 }
@@ -150,7 +146,6 @@ struct PrimaryTableBuilder {
     computer_braille_indicator: computer_braille::IndicatorBuilder,
     numeric_constrainer: NumericConstrainerBuilder,
     backward_caps: BackwardCapsBuilder,
-    backward_numeric_constrainer: BackwardNumericConstrainerBuilder,
     backward_nocontract_constrainer: BackwardNoContractConstrainerBuilder,
     backward_caps_passage: BackwardCapsPassageConstrainer,
     hyphenation_constrainer: HyphenationConstrainerBuilder,
@@ -161,7 +156,7 @@ struct PrimaryTableBuilder {
     capsnocont_constrainer: CapsNoContConstrainerBuilder,
     repword_constrainer: RepwordConstrainerBuilder,
     uppercase_letters: HashMap<char, char>,
-    backward_digit_overrides: HashMap<char, ResolvedTranslation>,
+    number_mode: NumberModeBuilder,
     compbrl_triggers: Vec<String>,
 }
 
@@ -216,7 +211,6 @@ impl PrimaryTableBuilder {
             computer_braille_indicator: computer_braille::IndicatorBuilder::new(),
             numeric_constrainer: NumericConstrainerBuilder::new(),
             backward_caps: BackwardCapsBuilder::new(),
-            backward_numeric_constrainer: BackwardNumericConstrainerBuilder::new(),
             backward_nocontract_constrainer: BackwardNoContractConstrainerBuilder::new(),
             backward_caps_passage: BackwardCapsPassageConstrainer::default(),
             hyphenation_constrainer: HyphenationConstrainerBuilder::new(),
@@ -226,7 +220,7 @@ impl PrimaryTableBuilder {
             nocont_constrainer: NoContConstrainerBuilder::new(),
             capsnocont_constrainer: CapsNoContConstrainerBuilder::new(),
             repword_constrainer: RepwordConstrainerBuilder::new(),
-            backward_digit_overrides: HashMap::new(),
+            number_mode: NumberModeBuilder::default(),
             uppercase_letters: HashMap::new(),
             compbrl_triggers: Vec::new(),
         }
@@ -392,37 +386,6 @@ impl PrimaryTableBuilder {
         }
     }
 
-    /// Backward, a `litdigit` is read only inside a number, as in liblouis: records it
-    /// as the reading of its cell there (see `Constraint::PreferDigit`), and nowhere
-    /// else. Six-dot literary codes reuse the letter cells a-j for the digits.
-    ///
-    /// A digit is always a single braille cell; a rule where that doesn't hold is
-    /// skipped, mirroring `CharacterClasses::insert_dots`.
-    fn register_backward_digit_override(
-        &mut self,
-        character: char,
-        dots: &BrailleChars,
-        rule: &AnchoredRule,
-    ) {
-        let dots_str = dots.to_string();
-        if dots.len() == 1 {
-            let cell = dots.iter().next().unwrap().to_unicode();
-            // the first definition of a cell wins, as in liblouis: a table defines its own
-            // digits (Arabic ١) before it includes the shared ones (`litdigits6Dots.uti`)
-            self.backward_digit_overrides
-                .entry(cell)
-                .or_insert_with(|| {
-                    ResolvedTranslation::new(
-                        &dots_str,
-                        &character.to_string(),
-                        1,
-                        TranslationStage::Main,
-                        rule.clone(),
-                    )
-                });
-        }
-    }
-
     fn build(self, direction: Direction, ctx: &TableContext) -> PrimaryTable {
         let triggers = self.compbrl_triggers;
         let indicators = [
@@ -482,9 +445,6 @@ impl PrimaryTableBuilder {
                 [
                     Some(Constrainer::ComputerBraille(ComputerBrailleConstrainer {})),
                     self.numeric_constrainer.build().map(Constrainer::Numeric),
-                    self.backward_numeric_constrainer
-                        .build()
-                        .map(Constrainer::BackwardNumeric),
                     self.backward_nocontract_constrainer
                         .build()
                         .map(Constrainer::BackwardNoContract),
@@ -543,7 +503,7 @@ impl PrimaryTableBuilder {
                     character_classes: ctx.character_classes.clone(),
                 }
             }),
-            backward_digit_overrides: self.backward_digit_overrides,
+            number_mode: self.number_mode.build(),
         }
     }
 }
@@ -810,7 +770,7 @@ impl PrimaryTable {
                             rule,
                         ),
                         Direction::Backward => {
-                            builder.register_backward_digit_override(*character, dots, rule)
+                            builder.number_mode.litdigit(*character, dots, rule)
                         }
                     }
                 }
@@ -847,9 +807,6 @@ impl PrimaryTable {
                     // number sign reads as one.
                     if direction == Direction::Backward {
                         builder.insert_backward_indicator(&dots.to_string(), rule);
-                        builder
-                            .backward_numeric_constrainer
-                            .numsign(&dots.to_string());
                     }
                 }
                 Rule::Nonumsign { dots, .. } => {
@@ -865,9 +822,6 @@ impl PrimaryTable {
                         // not right after a letter, and only before a letter or sign
                         builder.insert_backward_letsign(&dots.to_string(), rule);
                         builder
-                            .backward_numeric_constrainer
-                            .nonumsign(&dots.to_string());
-                        builder
                             .backward_nocontract_constrainer
                             .indicator_not_after_letter(&dots.to_string());
                     }
@@ -880,11 +834,13 @@ impl PrimaryTable {
                     builder.numeric_indicator.numericmodechars(chars);
                     builder.numeric_constrainer.numeric_mode();
                     builder.mode_indicator.numeric_mode_chars(chars);
+                    builder.number_mode.numeric_mode_chars(chars);
                 }
                 Rule::Midendnumericmodechars { chars } => {
                     builder.numeric_indicator.midendnumericmodechars(chars);
                     builder.numeric_constrainer.numeric_mode();
                     builder.mode_indicator.numeric_mode_chars(chars);
+                    builder.number_mode.numeric_mode_chars(chars);
                 }
                 Rule::Capsletter { dots, .. } => {
                     builder.type_constrainer.capsletter();
@@ -1215,9 +1171,6 @@ impl PrimaryTable {
                                 "letsign" | "nocontractsign" | "nonumsign" => {
                                     builder.backward_nocontract_constrainer.indicator(&dots)
                                 }
-                                "numsign" => {
-                                    builder.backward_numeric_constrainer.multind_numsign(&dots)
-                                }
                                 "begcapsphrase" => builder.backward_caps_passage.begin(&dots),
                                 // endcapsword etc.: consuming the cells is the
                                 // whole effect, the constrainers already end a
@@ -1497,9 +1450,6 @@ impl PrimaryTable {
                     let dots = ctx
                         .character_definitions()
                         .braille_to_unicode(dots, chars).map_err(|e| e.at(rule))?;
-                    if direction == Direction::Backward {
-                        builder.backward_numeric_constrainer.after_letter(&dots);
-                    }
                     let class_constraints = Self::resolve_class_constraints(ctx, with_classes);
                     builder.get_trie_mut(rule).insert(
                         chars,
@@ -1556,9 +1506,6 @@ impl PrimaryTable {
                     let dots = ctx
                         .character_definitions()
                         .braille_to_unicode(dots, chars).map_err(|e| e.at(rule))?;
-                    if direction == Direction::Backward {
-                        builder.backward_numeric_constrainer.after_letter(&dots);
-                    }
                     let class_constraints = Self::resolve_class_constraints(ctx, with_classes);
                     // backward, liblouis checks nothing after a midendword
                     let after = match direction {
@@ -1589,9 +1536,6 @@ impl PrimaryTable {
                     let dots = ctx
                         .character_definitions()
                         .braille_to_unicode(dots, chars).map_err(|e| e.at(rule))?;
-                    if direction == Direction::Backward {
-                        builder.backward_numeric_constrainer.after_letter(&dots);
-                    }
                     let class_constraints = Self::resolve_class_constraints(ctx, with_classes);
                     builder.get_trie_mut(rule).insert(
                         chars,
@@ -1790,15 +1734,11 @@ impl PrimaryTable {
                     let dots = ctx
                         .character_definitions()
                         .braille_to_unicode(dots, chars).map_err(|e| e.at(rule))?;
-                    if direction == Direction::Backward {
-                        builder.backward_numeric_constrainer.endnum(&dots);
-                    }
                     builder.get_trie_mut(rule).insert(
                         chars,
                         &dots,
                         // backward, whether a number comes before and goes on after is
-                        // the backward numeric constrainer's call (`PreferDigit`, checked
-                        // in `trace`)
+                        // checked in `trace`, from the translations chosen
                         (direction == Direction::Forward)
                             .then(|| Transition::Start(vec![CharacterClass::Digit])),
                         None,
@@ -2098,68 +2038,6 @@ impl PrimaryTable {
                     letter_cells.extend(dots.to_string().chars());
                 }
             }
-            // a numsign can be the inner part of a longer rule, see
-            // `BackwardNumericConstrainer::covered`
-            for rule in rules {
-                match &rule.rule {
-                    Rule::Always { chars, dots, .. }
-                    | Rule::Word { chars, dots, .. }
-                    | Rule::Sufword { chars, dots, .. }
-                    | Rule::Prfword { chars, dots, .. }
-                    | Rule::Begword { chars, dots, .. }
-                    | Rule::Begmidword { chars, dots, .. }
-                    | Rule::Midword { chars, dots, .. }
-                    | Rule::Midendword { chars, dots, .. }
-                    | Rule::Endword { chars, dots, .. }
-                    | Rule::Partword { chars, dots, .. } => {
-                        let dots = ctx
-                            .character_definitions()
-                            .braille_to_unicode(dots, chars)
-                            .map_err(|e| e.at(rule))?;
-                        builder.backward_numeric_constrainer.rule_dots(&dots);
-                        let mut cells = dots.chars();
-                        if let (Some(cell), None) = (cells.next(), cells.next())
-                            && chars.chars().last().is_some_and(char::is_alphabetic)
-                            && matches!(
-                                rule.rule,
-                                Rule::Always { .. }
-                                    | Rule::Partword { .. }
-                                    | Rule::Begmidword { .. }
-                                    | Rule::Midword { .. }
-                                    | Rule::Midendword { .. }
-                                    | Rule::Endword { .. }
-                            )
-                        {
-                            builder.backward_numeric_constrainer.inner_letter(cell);
-                        }
-                    }
-                    Rule::Context { test, .. } => {
-                        if let Some(dots) = test.literal_text() {
-                            builder.backward_numeric_constrainer.rule_dots(&dots);
-                        }
-                    }
-                    // as Dutch `sign # 5-3456`
-                    Rule::Punctuation {
-                        character, dots, ..
-                    }
-                    | Rule::Sign {
-                        character, dots, ..
-                    }
-                    | Rule::Math {
-                        character, dots, ..
-                    } => {
-                        builder
-                            .backward_numeric_constrainer
-                            .rule_dots(&dots.to_string());
-                        if dots.len() > 1 && !character.is_alphabetic() {
-                            builder
-                                .backward_numeric_constrainer
-                                .sign_dots(&dots.to_string());
-                        }
-                    }
-                    _ => (),
-                }
-            }
             // a rule can take a letsign's or nocontractsign's dots as its own, see
             // `BackwardNoContractConstrainer::claiming_dots`
             for rule in rules {
@@ -2196,11 +2074,6 @@ impl PrimaryTable {
                     _ => (),
                 }
             }
-            builder.backward_numeric_constrainer.letter_cells(
-                ctx.dots_classes()
-                    .get(&CharacterClass::Letter)
-                    .unwrap_or_default(),
-            );
             builder
                 .backward_nocontract_constrainer
                 .letter_cells(letter_cells.clone());
@@ -2233,65 +2106,6 @@ impl PrimaryTable {
                     .get(&CharacterClass::Space)
                     .unwrap_or_default(),
             );
-            // A `digit` cell that is also a letter reads as the letter, which a table
-            // defines first, so only a `litdigit` makes it a digit inside a number.
-            let mut digit_cells: HashSet<char> = ctx
-                .dots_classes()
-                .get(&CharacterClass::Digit)
-                .unwrap_or_default()
-                .difference(&letter_cells)
-                .copied()
-                .collect();
-            digit_cells.extend(
-                ctx.dots_classes()
-                    .get(&CharacterClass::Litdigit)
-                    .unwrap_or_default(),
-            );
-            builder
-                .backward_numeric_constrainer
-                .digit_cells(digit_cells);
-            let numeric_mode_chars: HashSet<char> = rules
-                .iter()
-                .filter_map(|rule| match &rule.rule {
-                    Rule::Numericmodechars { chars } | Rule::Midendnumericmodechars { chars } => {
-                        Some(chars)
-                    }
-                    _ => None,
-                })
-                .flat_map(|chars| chars.chars())
-                .collect();
-            // A `decpoint` or `midnum` can give its character a cell of its own, as
-            // `decpoint . 3` does in it-it-comp6.utb, where "." is otherwise 256.
-            let decpoint_dots: HashSet<String> = rules
-                .iter()
-                .filter_map(|rule| match &rule.rule {
-                    Rule::Decpoint {
-                        character, dots, ..
-                    } if numeric_mode_chars.contains(character) => Some(dots.to_string()),
-                    Rule::Midnum { chars, dots, .. }
-                        if chars.chars().count() == 1
-                            && chars.chars().all(|c| numeric_mode_chars.contains(&c)) =>
-                    {
-                        Some(dots.to_string())
-                    }
-                    _ => None,
-                })
-                .collect();
-            // Cells continue a number only if they come back as a numeric mode character:
-            // Swedish lists the no-break space, but its blank cell is a space, defined first.
-            let char_dots: HashSet<String> = numeric_mode_chars
-                .iter()
-                .filter_map(|c| ctx.character_definitions().get(c))
-                .filter(|dots| {
-                    ctx.character_definitions()
-                        .character(dots)
-                        .is_some_and(|c| numeric_mode_chars.contains(&c))
-                })
-                .map(|dots| dots.to_string())
-                .collect();
-            builder
-                .backward_numeric_constrainer
-                .numeric_mode_dots(&char_dots | &decpoint_dots);
         }
         Ok(builder.build(direction, ctx))
     }
@@ -2572,10 +2386,11 @@ impl PrimaryTable {
             // digits' letters, such as the shortform ⠁⠃ "about" after ⠼, must not claim
             // them either. Candidates that consume nothing don't compete for the cell
             // and stay.
-            if self.direction == Direction::Backward
-                && constraints.prefer_digit_at(char_pos)
+            let in_number =
+                self.direction == Direction::Backward && self.number_mode.in_number(&translations);
+            if in_number
                 && let Some(next_char) = chars.clone().next()
-                && let Some(digit_translation) = self.backward_digit_overrides.get(&next_char)
+                && let Some(digit_translation) = self.number_mode.digit(next_char)
             {
                 candidates.retain(|t| t.length() == 0);
                 candidates.push(digit_translation.clone());
@@ -2585,11 +2400,16 @@ impl PrimaryTable {
             // only where a number ends, after a digit and not before one: Russian ⠼⠃⠂⠑
             // is "2,5", Ukrainian ⠼⠃⠚⠃⠙⠆⠞⠁⠅ "2024; так"
             if self.direction == Direction::Backward {
-                let after_number = char_pos > 0 && constraints.prefer_digit_at(char_pos - 1);
+                let rest = chars.as_str();
+                let after_digit = self.number_mode.follows_digit(preceding);
                 candidates.retain(|t| match t.rule() {
-                    Some(Rule::Partword { .. }) => !after_number,
+                    Some(Rule::Partword { .. }) => !after_digit,
                     Some(Rule::Endnum { .. }) => {
-                        after_number && !constraints.prefer_digit_at(char_pos + t.length())
+                        in_number
+                            && !rest
+                                .chars()
+                                .nth(t.length())
+                                .is_some_and(|c| self.number_mode.digit(c).is_some())
                     }
                     _ => true,
                 });
@@ -4278,6 +4098,31 @@ mod tests {
         .unwrap();
         assert_eq!(table.translate("⠼⠁"), "1");
         assert_eq!(table.translate("⠁"), "a");
+    }
+
+    #[test]
+    fn backward_number_mode_follows_the_rules_chosen() {
+        // as in en-GB-g2.ctb: ⠇ is "l", but also `begnum £`, after which ⠼ is the number
+        // sign rather than "ble"
+        let rules = [
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase l 123"),
+            parse_rule("litdigit 1 1"),
+            parse_rule("sign # 3456"),
+            parse_rule("numsign 3456"),
+            parse_rule("midendword ble 3456"),
+            parse_rule("begnum £ 123"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table = PrimaryTable::compile(
+            &rules,
+            Direction::Backward,
+            TranslationStage::Main,
+            &context,
+        )
+        .unwrap();
+        assert_eq!(table.translate("⠇⠼⠁"), "£1");
+        assert_eq!(table.translate("⠁⠼⠁"), "ablea");
     }
 
     #[test]

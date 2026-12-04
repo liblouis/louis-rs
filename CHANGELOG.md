@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   "HUIS-TUIN-EN-KEUKEN-MIDDELTJES" in `nl-NL-g0`. Without `lencapsphrase`
   or `lenmodephrase` there are no capitals or mode passages, as in liblouis,
   rather than from two words on.
+- Back-translated number mode follows from the rules applied, as in
+  liblouis (#95, ADR-0032), rather than from a guess made from the cells
+  before translating. With `en-GB-g2`, ⠇⠼⠁ is "£1" rather than "£a", and
+  with `pa`, ⠼⠼⠁ is "੧" rather than "ਅ". A `partword` doesn't apply after
+  a digit, rather than anywhere in a number.
 - Back-translating a number, a cell that two `litdigit` rules define is read
   as the first one, as in liblouis. Tables that define their own digits
   before including `litdigits6Dots.uti` got the Western digit: with

@@ -32,12 +32,6 @@ pub enum Constraint {
     /// Set for every character inside a computer-braille span so that comp6
     /// mappings are used instead of the regular translation rules.
     UseComp6,
-    /// Prefer a digit reading over a letter reading at this position, in backward
-    /// translation.
-    ///
-    /// Set for every digit cell inside a `numsign`/`nonumsign` span, disambiguating
-    /// dots shared between a digit and a letter (common in six-dot literary codes).
-    PreferDigit,
     /// There's a valid hyphenation break between this character and the next, in
     /// forward translation.
     ///
@@ -146,12 +140,6 @@ impl PositionConstraints {
         self.0
             .get(pos)
             .is_some_and(|f| f.contains(Constraint::UseComp6))
-    }
-
-    pub fn prefer_digit_at(&self, pos: usize) -> bool {
-        self.0
-            .get(pos)
-            .is_some_and(|f| f.contains(Constraint::PreferDigit))
     }
 
     pub fn type_start_at(&self, pos: usize) -> bool {
@@ -731,143 +719,6 @@ fn longest_match_at(chars: &[char], pos: usize, patterns: &HashSet<String>) -> O
         .max()
 }
 
-/// Detects `numsign`/`nonumsign` indicator dots in backward input and sets
-/// [`Constraint::PreferDigit`] at every digit cell of the numeric run, disambiguating
-/// dots shared between a digit and a letter.
-///
-/// `numsign`'s dots are not necessarily exclusive to the indicator: some tables (e.g.
-/// Punjabi, which shares the common `3456` numsign convention with the unrelated
-/// Gurmukhi letter `ਣ`, disambiguated in liblouis via a `midendword` position
-/// constraint) also use them for an ordinary, frequently-occurring letter. A rule
-/// that only applies after a letter (`midword`, `midendword`, `endword`) takes such
-/// dots right after a letter cell, so they don't start a number there. Otherwise a
-/// number can follow a letter, as in Hungarian "A1". Neither does a numsign that is
-/// part of a longer rule starting before it, such as sk-g1's `context [@5-46-3456]
-/// "#"`, which takes the numsign's cell as the end of "#".
-///
-/// It decides from the cells alone, before any rule is chosen, where liblouis decides from
-/// the rules it applied and the text it wrote: a number starts when the numsign rule is
-/// applied, and whether a letter comes before depends on how the cells before were read.
-/// The cells can't tell that exactly, as one cell can be a letter in one rule and part of
-/// a sign in another, so this is a guess, refined case by case. Keeping track of number
-/// mode in the translation loop, from the rules actually applied, would make it exact
-/// (#95).
-#[derive(Debug, Clone)]
-pub struct BackwardNumericConstrainer {
-    /// The `numsign` dots plus any `multind` sequences naming it, e.g.
-    /// `6-3456 letsign numsign`.
-    numsign_dots: HashSet<String>,
-    nonumsign_dots: Option<String>,
-    digit_cells: HashSet<char>,
-    /// The dots of the `numericmodechars` and `midendnumericmodechars` characters,
-    /// such as a decimal comma, which a number continues across.
-    numeric_mode_dots: HashSet<String>,
-    /// The dots of the `endnum` rules, which end a number unless a digit follows.
-    endnum_dots: HashSet<String>,
-    letter_cells: HashSet<char>,
-    /// The cells of one-cell rules that can apply inside a word and write text ending in a
-    /// letter, such as en-us-g2's `midword gg 2356`
-    inner_letter_cells: HashSet<char>,
-    /// The dots of the rules that only apply after a letter, such as Punjabi's
-    /// `midendword ਣ 3456`.
-    after_letter_dots: HashSet<String>,
-    /// The dots of the backward rules that contain a numsign after their first cell.
-    covering_dots: HashSet<String>,
-    /// The dots of characters other than letters that are a numsign and more, such as
-    /// Portuguese `sign # 3456-13`. The longer match wins over the numsign, and the text
-    /// then ends in the character, whatever its last cell is.
-    sign_dots: HashSet<String>,
-}
-
-impl BackwardNumericConstrainer {
-    /// Whether `cells` come back as text ending in a letter, as far as the cells tell: they
-    /// end in a letter cell, or in cells of one-cell rules that apply inside a word after
-    /// one. So in en-us-g2 ⠶ is "gg" after ⠁, but "(" at the start of a word.
-    fn ends_in_letter(&self, cells: &[char]) -> bool {
-        cells
-            .iter()
-            .rev()
-            .find(|c| self.letter_cells.contains(c) || !self.inner_letter_cells.contains(c))
-            .is_some_and(|c| self.letter_cells.contains(c))
-    }
-
-    /// Whether a rule starting before `pos` takes the numsign there as part of its dots.
-    fn covered(&self, chars: &[char], pos: usize) -> bool {
-        self.covering_dots.iter().any(|dots| {
-            (1..dots.chars().count().min(pos + 1))
-                .any(|offset| matches_at(chars, pos - offset, dots))
-        })
-    }
-
-    fn compute(&self, input: &str) -> Vec<Constraints> {
-        let chars: Vec<char> = input.chars().collect();
-        let n = chars.len();
-        let mut constraints: Vec<Constraints> = vec![Constraints::empty(); n];
-        let mut pos = 0;
-        let mut in_number = false;
-        let mut sign_end = None;
-        while pos < n {
-            // not on a digit inside a number, where only the digit is tried
-            if !(in_number && self.digit_cells.contains(&chars[pos]))
-                && let Some(len) = longest_match_at(&chars, pos, &self.sign_dots)
-            {
-                pos += len;
-                in_number = false;
-                sign_end = Some(pos);
-                continue;
-            }
-            if let Some(len) = longest_match_at(&chars, pos, &self.numsign_dots)
-                && !(pos > 0
-                    && sign_end != Some(pos)
-                    && self.ends_in_letter(&chars[..pos])
-                    && self
-                        .after_letter_dots
-                        .contains(&chars[pos..pos + len].iter().collect::<String>()))
-                && !self.covered(&chars, pos)
-            {
-                pos += len;
-                in_number = true;
-                continue;
-            }
-            if in_number {
-                // an `endnum` sign ends the number, unless a digit follows it, in which
-                // case it is a sign within the number, as in "1+2"
-                if let Some(len) = longest_match_at(&chars, pos, &self.endnum_dots)
-                    && !chars
-                        .get(pos + len)
-                        .is_some_and(|c| self.digit_cells.contains(c))
-                {
-                    pos += len;
-                    in_number = false;
-                    continue;
-                }
-                if let Some(dots) = &self.nonumsign_dots
-                    && matches_at(&chars, pos, dots)
-                {
-                    pos += dots.chars().count();
-                    in_number = false;
-                    continue;
-                }
-                if self.digit_cells.contains(&chars[pos]) {
-                    constraints[pos].insert(Constraint::PreferDigit);
-                    pos += 1;
-                    continue;
-                }
-                // liblouis ends a number only after a character that is neither a digit
-                // nor a numeric mode character, so in "10,5" the cell after the decimal
-                // comma is still a digit.
-                if let Some(len) = longest_match_at(&chars, pos, &self.numeric_mode_dots) {
-                    pos += len;
-                    continue;
-                }
-                in_number = false;
-            }
-            pos += 1;
-        }
-        constraints
-    }
-}
-
 /// Detects `letsign`/`nocontractsign`/`nonumsign` indicator dots in backward
 /// (braille -> text) input and sets [`Constraint::NoContract`] on the run of letter
 /// cells that follows, so the word-family rules cannot claim cells the indicator has
@@ -1097,8 +948,6 @@ pub enum Constrainer {
     Numeric(NumericConstrainer),
     /// Maps `computer_braille` emphasis spans to [`Constraint::UseComp6`].
     ComputerBraille(ComputerBrailleConstrainer),
-    /// Detects backward `numsign`/`nonumsign` dots and sets [`Constraint::PreferDigit`].
-    BackwardNumeric(BackwardNumericConstrainer),
     /// Detects backward `letsign`/`nocontractsign`/`nonumsign` dots and sets
     /// [`Constraint::NoContract`].
     BackwardNoContract(BackwardNoContractConstrainer),
@@ -1142,7 +991,6 @@ impl Constrainer {
             Constrainer::Numeric(c) => c.compute(input),
             Constrainer::ComputerBraille(c) => c.compute(input, spans),
             Constrainer::BackwardNoContract(c) => c.compute(input),
-            Constrainer::BackwardNumeric(c) => c.compute(input),
             Constrainer::BackwardCapsPassage(c) => c.compute(input),
             Constrainer::Hyphenation(c) => c.compute(input),
             Constrainer::Type(c) => c.compute(input, spans),
@@ -1232,117 +1080,6 @@ impl NumericConstrainerBuilder {
                 word_ends: self.word_ends,
             },
         )
-    }
-}
-
-/// A builder for [`Constrainer::BackwardNumeric`].
-#[derive(Debug, Default)]
-pub struct BackwardNumericConstrainerBuilder {
-    numsign_dots: Option<String>,
-    /// `multind` sequences containing a `numsign`, e.g. `6-3456 letsign numsign`.
-    multind_numsign_dots: HashSet<String>,
-    nonumsign_dots: Option<String>,
-    digit_cells: HashSet<char>,
-    numeric_mode_dots: HashSet<String>,
-    endnum_dots: HashSet<String>,
-    letter_cells: HashSet<char>,
-    inner_letter_cells: HashSet<char>,
-    after_letter_dots: HashSet<String>,
-    rule_dots: HashSet<String>,
-    sign_dots: HashSet<String>,
-}
-
-impl BackwardNumericConstrainerBuilder {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn numsign(&mut self, dots: &str) {
-        self.numsign_dots = Some(dots.to_string());
-    }
-
-    pub fn nonumsign(&mut self, dots: &str) {
-        self.nonumsign_dots = Some(dots.to_string());
-    }
-
-    pub fn multind_numsign(&mut self, dots: &str) {
-        self.multind_numsign_dots.insert(dots.to_string());
-    }
-
-    pub fn digit_cells(&mut self, cells: HashSet<char>) {
-        self.digit_cells = cells;
-    }
-
-    pub fn numeric_mode_dots(&mut self, dots: HashSet<String>) {
-        self.numeric_mode_dots = dots;
-    }
-
-    pub fn endnum(&mut self, dots: &str) {
-        self.endnum_dots.insert(dots.to_string());
-    }
-
-    pub fn letter_cells(&mut self, cells: HashSet<char>) {
-        self.letter_cells = cells;
-    }
-
-    /// Registers the cell of a one-cell rule that can apply inside a word and writes text
-    /// ending in a letter.
-    pub fn inner_letter(&mut self, cell: char) {
-        self.inner_letter_cells.insert(cell);
-    }
-
-    /// Registers the dots of a rule that only applies after a letter.
-    pub fn after_letter(&mut self, dots: &str) {
-        self.after_letter_dots.insert(dots.to_string());
-    }
-
-    /// Registers the dots of a backward rule, see [`BackwardNumericConstrainer::covered`].
-    pub fn rule_dots(&mut self, dots: &str) {
-        self.rule_dots.insert(dots.to_string());
-    }
-
-    /// Registers the dots of a character other than a letter, of more than one cell, see
-    /// [`BackwardNumericConstrainer::sign_dots`].
-    pub fn sign_dots(&mut self, dots: &str) {
-        self.sign_dots.insert(dots.to_string());
-    }
-
-    pub fn build(self) -> Option<BackwardNumericConstrainer> {
-        let numsign_dots: HashSet<String> = self
-            .numsign_dots
-            .into_iter()
-            .chain(self.multind_numsign_dots)
-            .collect();
-        if numsign_dots.is_empty() {
-            None
-        } else {
-            let covering_dots = self
-                .rule_dots
-                .into_iter()
-                .filter(|dots| {
-                    let cells: Vec<char> = dots.chars().collect();
-                    (1..cells.len())
-                        .any(|offset| numsign_dots.iter().any(|n| matches_at(&cells, offset, n)))
-                })
-                .collect();
-            let sign_dots = self
-                .sign_dots
-                .into_iter()
-                .filter(|dots| numsign_dots.iter().any(|n| dots.starts_with(n.as_str())))
-                .collect();
-            Some(BackwardNumericConstrainer {
-                numsign_dots,
-                nonumsign_dots: self.nonumsign_dots,
-                digit_cells: self.digit_cells,
-                numeric_mode_dots: self.numeric_mode_dots,
-                endnum_dots: self.endnum_dots,
-                letter_cells: self.letter_cells,
-                inner_letter_cells: self.inner_letter_cells,
-                after_letter_dots: self.after_letter_dots,
-                covering_dots,
-                sign_dots,
-            })
-        }
     }
 }
 
@@ -1679,16 +1416,6 @@ mod tests {
         assert_eq!(dont_contract(&c), vec![false, false, false, false, false]);
     }
 
-    fn prefer_digit(c: &PositionConstraints) -> Vec<bool> {
-        c.0.iter()
-            .map(|f| f.contains(Constraint::PreferDigit))
-            .collect()
-    }
-
-    fn backward_numeric_constrainers(builder: BackwardNumericConstrainerBuilder) -> Constrainers {
-        Constrainers::new(vec![Constrainer::BackwardNumeric(builder.build().unwrap())])
-    }
-
     fn no_contract(c: &PositionConstraints) -> Vec<bool> {
         c.0.iter()
             .map(|f| f.contains(Constraint::NoContract))
@@ -1999,84 +1726,6 @@ mod tests {
                 false, true, true, false, false, false, false, false, true, false
             ]
         );
-    }
-
-    #[test]
-    fn numsign_marks_digit_cells_until_non_digit() {
-        let mut builder = BackwardNumericConstrainerBuilder::new();
-        builder.numsign("N");
-        builder.digit_cells(HashSet::from(['1', '2']));
-        let c = backward_numeric_constrainers(builder).precompute(
-            "N12a1",
-            &[],
-            &TranslationOptions::default(),
-        );
-        assert_eq!(prefer_digit(&c), vec![false, true, true, false, false]);
-    }
-
-    #[test]
-    fn nonumsign_ends_the_run_explicitly() {
-        let mut builder = BackwardNumericConstrainerBuilder::new();
-        builder.numsign("N");
-        builder.nonumsign("X");
-        builder.digit_cells(HashSet::from(['1', '2']));
-        let c = backward_numeric_constrainers(builder).precompute(
-            "N1X2",
-            &[],
-            &TranslationOptions::default(),
-        );
-        assert_eq!(prefer_digit(&c), vec![false, true, false, false]);
-    }
-
-    #[test]
-    fn numsign_ignored_when_preceded_by_a_letter_cell() {
-        // Regression: Punjabi shares the common numsign dots ("N" here) with the
-        // unrelated, frequently-occurring Gurmukhi letter "ਣ" (disambiguated in
-        // liblouis by word position). A mid-word occurrence must not start a numeric
-        // run and corrupt the digit-cell-colliding letters that follow it.
-        let mut builder = BackwardNumericConstrainerBuilder::new();
-        builder.numsign("N");
-        builder.digit_cells(HashSet::from(['1', '2']));
-        builder.letter_cells(HashSet::from(['x', 'N']));
-        builder.after_letter("N");
-        let constrainers = backward_numeric_constrainers(builder);
-        let c = constrainers.precompute("xN12", &[], &TranslationOptions::default());
-        assert_eq!(prefer_digit(&c), vec![false, false, false, false]);
-        // at the start of a word the numsign still starts a number
-        let c = constrainers.precompute(" N12", &[], &TranslationOptions::default());
-        assert_eq!(prefer_digit(&c), vec![false, false, true, true]);
-    }
-
-    #[test]
-    fn numsign_inside_a_longer_rule_starts_no_number() {
-        // as in sk-g1.ctb, where `context [@5-46-3456] "#"` takes the numsign
-        let mut builder = BackwardNumericConstrainerBuilder::new();
-        builder.numsign("N");
-        builder.digit_cells(HashSet::from(['1', '2']));
-        builder.letter_cells(HashSet::from(['x']));
-        builder.rule_dots("xN");
-        let c = backward_numeric_constrainers(builder).precompute(
-            "xN12",
-            &[],
-            &TranslationOptions::default(),
-        );
-        assert_eq!(prefer_digit(&c), vec![false, false, false, false]);
-    }
-
-    #[test]
-    fn numsign_after_a_letter_cell_starts_a_number_without_an_after_letter_rule() {
-        // Hungarian "A1-ben": no rule claims the numsign's dots after a letter, so it
-        // starts a number even right after one.
-        let mut builder = BackwardNumericConstrainerBuilder::new();
-        builder.numsign("N");
-        builder.digit_cells(HashSet::from(['1', '2']));
-        builder.letter_cells(HashSet::from(['x']));
-        let c = backward_numeric_constrainers(builder).precompute(
-            "xN12",
-            &[],
-            &TranslationOptions::default(),
-        );
-        assert_eq!(prefer_digit(&c), vec![false, false, true, true]);
     }
 
     #[test]
