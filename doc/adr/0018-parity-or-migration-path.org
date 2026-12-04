@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* DRAFT ADR-0018: Every deliberate difference from liblouis needs parity or a migration path
+* ACCEPTED ADR-0018: Every deliberate difference from liblouis needs parity or a migration path
 - Deciders :: CE
 - Date :: [2026-10-06 Tue]
 
