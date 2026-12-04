@@ -21,7 +21,7 @@ use crate::{
 /// The indicators of one emphasis class (e.g. "italic"), and the characters that change
 /// where it is indicated
 #[derive(Debug, Clone)]
-struct ClassIndicator {
+struct EmphasisClass {
     class_name: String,
     tiers: Tiers,
     /// The characters that, besides the letters, keep a word indicator going
@@ -34,12 +34,12 @@ struct ClassIndicator {
     character_classes: CharacterClasses,
 }
 
-impl ClassIndicator {
+impl EmphasisClass {
     fn new(class_name: String) -> Self {
         // a passage is four words unless `lenemphphrase` says otherwise
         let mut tiers = Tiers::new();
         tiers.phrase_length(4);
-        ClassIndicator {
+        EmphasisClass {
             class_name,
             tiers,
             emphmodechars: HashSet::new(),
@@ -149,7 +149,7 @@ fn is_end(t: &ResolvedTranslation) -> bool {
 /// Builder for [`Indicator`].
 #[derive(Debug)]
 pub struct IndicatorBuilder {
-    classes: HashMap<String, ClassIndicator>,
+    classes: HashMap<String, EmphasisClass>,
     /// Tracks emphclass declaration order so the built `Indicator` preserves it.
     class_order: Vec<String>,
 }
@@ -162,11 +162,11 @@ impl IndicatorBuilder {
         }
     }
 
-    fn class_mut(&mut self, name: &str) -> &mut ClassIndicator {
+    fn class_mut(&mut self, name: &str) -> &mut EmphasisClass {
         if !self.classes.contains_key(name) {
             self.class_order.push(name.to_string());
             self.classes
-                .insert(name.to_string(), ClassIndicator::new(name.to_string()));
+                .insert(name.to_string(), EmphasisClass::new(name.to_string()));
         }
         self.classes.get_mut(name).unwrap()
     }
@@ -224,7 +224,7 @@ impl IndicatorBuilder {
     }
 
     pub fn build(mut self, ctx: &TableContext) -> Option<Indicator> {
-        let classes: Vec<ClassIndicator> = self
+        let classes: Vec<EmphasisClass> = self
             .class_order
             .into_iter()
             .filter_map(|name| {
@@ -251,7 +251,7 @@ impl IndicatorBuilder {
 /// Compiled emphasis indicator for one or more emphasis classes.
 #[derive(Debug, Clone)]
 pub struct Indicator {
-    classes: Vec<ClassIndicator>,
+    classes: Vec<EmphasisClass>,
 }
 
 impl Indicator {
