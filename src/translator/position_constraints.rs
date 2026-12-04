@@ -721,7 +721,7 @@ fn matches_at(chars: &[char], pos: usize, pattern: &str) -> bool {
 }
 
 /// Length in cells of the longest of `patterns` matching at `pos`.
-fn longest_match_at(chars: &[char], pos: usize, patterns: &[String]) -> Option<usize> {
+fn longest_match_at(chars: &[char], pos: usize, patterns: &HashSet<String>) -> Option<usize> {
     patterns
         .iter()
         .filter(|p| matches_at(chars, pos, p))
@@ -754,14 +754,14 @@ fn longest_match_at(chars: &[char], pos: usize, patterns: &[String]) -> Option<u
 pub struct BackwardNumericConstrainer {
     /// The `numsign` dots plus any `multind` sequences naming it, e.g.
     /// `6-3456 letsign numsign`.
-    numsign_dots: Vec<String>,
+    numsign_dots: HashSet<String>,
     nonumsign_dots: Option<String>,
     digit_cells: HashSet<char>,
     /// The dots of the `numericmodechars` and `midendnumericmodechars` characters,
     /// such as a decimal comma, which a number continues across.
-    numeric_mode_dots: Vec<String>,
+    numeric_mode_dots: HashSet<String>,
     /// The dots of the `endnum` rules, which end a number unless a digit follows.
-    endnum_dots: Vec<String>,
+    endnum_dots: HashSet<String>,
     letter_cells: HashSet<char>,
     /// The cells of one-cell rules that can apply inside a word and write text ending in a
     /// letter, such as en-us-g2's `midword gg 2356`
@@ -770,11 +770,11 @@ pub struct BackwardNumericConstrainer {
     /// `midendword ਣ 3456`.
     after_letter_dots: HashSet<String>,
     /// The dots of the backward rules that contain a numsign after their first cell.
-    covering_dots: Vec<String>,
+    covering_dots: HashSet<String>,
     /// The dots of characters other than letters that are a numsign and more, such as
     /// Portuguese `sign # 3456-13`. The longer match wins over the numsign, and the text
     /// then ends in the character, whatever its last cell is.
-    sign_dots: Vec<String>,
+    sign_dots: HashSet<String>,
 }
 
 impl BackwardNumericConstrainer {
@@ -876,8 +876,8 @@ impl BackwardNumericConstrainer {
 /// not the shortform "KNOWLEDGE".
 #[derive(Debug, Clone)]
 pub struct BackwardNoContractConstrainer {
-    indicator_dots: Vec<String>,
-    caps_dots: Vec<String>,
+    indicator_dots: HashSet<String>,
+    caps_dots: HashSet<String>,
     letter_cells: HashSet<char>,
     space_cells: HashSet<char>,
     /// The dots of the backward `always`, `prepunc` and `postpunc` rules and character
@@ -888,10 +888,10 @@ pub struct BackwardNoContractConstrainer {
     /// of a longer rule is guessed here, before translation, from the rules' dots alone,
     /// ignoring their boundary and class checks. The real solution is to decide from
     /// which candidate translation picks at that position.
-    claiming_dots: Vec<String>,
+    claiming_dots: HashSet<String>,
     /// Like `claiming_dots`, but of the rules that only apply after a letter, such as
     /// UEB's ⠰⠎ for "ness", which take the cells only there.
-    inword_claiming_dots: Vec<String>,
+    inword_claiming_dots: HashSet<String>,
     /// The dots of the indicators read only when the text before them doesn't end in a
     /// letter, `letsign` and `nonumsign`, as French grade 2's ⠰ is the letter sign but
     /// after a letter `midword or`
@@ -957,17 +957,17 @@ impl BackwardNoContractConstrainer {
 /// `capsletter 6` in no-no-g0.utb.
 #[derive(Debug, Clone, Default)]
 pub struct BackwardCapsPassageConstrainer {
-    begin_dots: Vec<String>,
-    end_dots: Vec<String>,
+    begin_dots: HashSet<String>,
+    end_dots: HashSet<String>,
 }
 
 impl BackwardCapsPassageConstrainer {
     pub fn begin(&mut self, dots: &str) {
-        self.begin_dots.push(dots.to_string());
+        self.begin_dots.insert(dots.to_string());
     }
 
     pub fn end(&mut self, dots: &str) {
-        self.end_dots.push(dots.to_string());
+        self.end_dots.insert(dots.to_string());
     }
 
     pub fn build(self) -> Option<Self> {
@@ -1002,14 +1002,14 @@ impl BackwardCapsPassageConstrainer {
 /// A builder for [`Constrainer::BackwardNoContract`].
 #[derive(Debug, Default)]
 pub struct BackwardNoContractConstrainerBuilder {
-    indicator_dots: Vec<String>,
+    indicator_dots: HashSet<String>,
     not_after_letter_dots: HashSet<String>,
     cells_read_as_letters: HashSet<char>,
-    caps_dots: Vec<String>,
+    caps_dots: HashSet<String>,
     letter_cells: HashSet<char>,
     space_cells: HashSet<char>,
-    rule_dots: Vec<String>,
-    inword_rule_dots: Vec<String>,
+    rule_dots: HashSet<String>,
+    inword_rule_dots: HashSet<String>,
 }
 
 impl BackwardNoContractConstrainerBuilder {
@@ -1018,7 +1018,7 @@ impl BackwardNoContractConstrainerBuilder {
     }
 
     pub fn indicator(&mut self, dots: &str) {
-        self.indicator_dots.push(dots.to_string());
+        self.indicator_dots.insert(dots.to_string());
     }
 
     /// Like [`Self::indicator`], for one read only when no letter comes before it
@@ -1029,7 +1029,7 @@ impl BackwardNoContractConstrainerBuilder {
 
     /// The dots of a capital indicator, which a run of plain letters continues across.
     pub fn caps_indicator(&mut self, dots: &str) {
-        self.caps_dots.push(dots.to_string());
+        self.caps_dots.insert(dots.to_string());
     }
 
     pub fn letter_cells(&mut self, cells: HashSet<char>) {
@@ -1049,13 +1049,13 @@ impl BackwardNoContractConstrainerBuilder {
     /// Registers the dots of a backward rule that takes its cells whatever surrounds them, see
     /// [`BackwardNoContractConstrainer::claiming_dots`].
     pub fn rule_dots(&mut self, dots: &str) {
-        self.rule_dots.push(dots.to_string());
+        self.rule_dots.insert(dots.to_string());
     }
 
     /// Registers the dots of a backward rule that applies only after a letter, see
     /// [`BackwardNoContractConstrainer::inword_claiming_dots`].
     pub fn inword_rule_dots(&mut self, dots: &str) {
-        self.inword_rule_dots.push(dots.to_string());
+        self.inword_rule_dots.insert(dots.to_string());
     }
 
     pub fn build(self) -> Option<BackwardNoContractConstrainer> {
@@ -1077,7 +1077,7 @@ impl BackwardNoContractConstrainerBuilder {
 }
 
 /// The rule dots that start with one of the indicators' dots and go on.
-fn claiming(rule_dots: Vec<String>, indicator_dots: &[String]) -> Vec<String> {
+fn claiming(rule_dots: HashSet<String>, indicator_dots: &HashSet<String>) -> HashSet<String> {
     rule_dots
         .into_iter()
         .filter(|dots| {
@@ -1238,16 +1238,16 @@ impl NumericConstrainerBuilder {
 pub struct BackwardNumericConstrainerBuilder {
     numsign_dots: Option<String>,
     /// `multind` sequences containing a `numsign`, e.g. `6-3456 letsign numsign`.
-    multind_numsign_dots: Vec<String>,
+    multind_numsign_dots: HashSet<String>,
     nonumsign_dots: Option<String>,
     digit_cells: HashSet<char>,
-    numeric_mode_dots: Vec<String>,
-    endnum_dots: Vec<String>,
+    numeric_mode_dots: HashSet<String>,
+    endnum_dots: HashSet<String>,
     letter_cells: HashSet<char>,
     inner_letter_cells: HashSet<char>,
     after_letter_dots: HashSet<String>,
-    rule_dots: Vec<String>,
-    sign_dots: Vec<String>,
+    rule_dots: HashSet<String>,
+    sign_dots: HashSet<String>,
 }
 
 impl BackwardNumericConstrainerBuilder {
@@ -1264,7 +1264,7 @@ impl BackwardNumericConstrainerBuilder {
     }
 
     pub fn multind_numsign(&mut self, dots: &str) {
-        self.multind_numsign_dots.push(dots.to_string());
+        self.multind_numsign_dots.insert(dots.to_string());
     }
 
     pub fn digit_cells(&mut self, cells: HashSet<char>) {
@@ -1272,11 +1272,11 @@ impl BackwardNumericConstrainerBuilder {
     }
 
     pub fn numeric_mode_dots(&mut self, dots: HashSet<String>) {
-        self.numeric_mode_dots = dots.into_iter().collect();
+        self.numeric_mode_dots = dots;
     }
 
     pub fn endnum(&mut self, dots: &str) {
-        self.endnum_dots.push(dots.to_string());
+        self.endnum_dots.insert(dots.to_string());
     }
 
     pub fn letter_cells(&mut self, cells: HashSet<char>) {
@@ -1296,17 +1296,17 @@ impl BackwardNumericConstrainerBuilder {
 
     /// Registers the dots of a backward rule, see [`BackwardNumericConstrainer::covered`].
     pub fn rule_dots(&mut self, dots: &str) {
-        self.rule_dots.push(dots.to_string());
+        self.rule_dots.insert(dots.to_string());
     }
 
     /// Registers the dots of a character other than a letter, of more than one cell, see
     /// [`BackwardNumericConstrainer::sign_dots`].
     pub fn sign_dots(&mut self, dots: &str) {
-        self.sign_dots.push(dots.to_string());
+        self.sign_dots.insert(dots.to_string());
     }
 
     pub fn build(self) -> Option<BackwardNumericConstrainer> {
-        let numsign_dots: Vec<String> = self
+        let numsign_dots: HashSet<String> = self
             .numsign_dots
             .into_iter()
             .chain(self.multind_numsign_dots)
