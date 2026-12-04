@@ -1778,14 +1778,12 @@ impl PrimaryTable {
                     builder.get_trie_mut(rule).insert(
                         chars,
                         &dots,
-                        // backward, whether a number comes before is the backward numeric
-                        // constrainer's call (`PreferDigit`, checked in `trace`)
+                        // backward, whether a number comes before and goes on after is
+                        // the backward numeric constrainer's call (`PreferDigit`, checked
+                        // in `trace`)
                         (direction == Direction::Forward)
                             .then(|| Transition::Start(vec![CharacterClass::Digit])),
-                        // backward, not before another digit, where the number goes on:
-                        // Hungarian `endnum . 3` gives way to `midnum : 3` in ⠼⠁⠁⠄⠙⠑, "11:45"
-                        (direction == Direction::Backward)
-                            .then(|| Transition::NotEnd(vec![CharacterClass::Litdigit])),
+                        None,
                         direction,
                         ClassConstraints::default(),
                         TranslationStage::Main,
@@ -2583,12 +2581,15 @@ impl PrimaryTable {
             }
 
             // Backward, a `partword` doesn't apply right after a number, and an `endnum`
-            // only there: Russian ⠼⠃⠂⠑ is "2,5", Ukrainian ⠼⠃⠚⠃⠙⠆⠞⠁⠅ "2024; так"
+            // only where a number ends, after a digit and not before one: Russian ⠼⠃⠂⠑
+            // is "2,5", Ukrainian ⠼⠃⠚⠃⠙⠆⠞⠁⠅ "2024; так"
             if self.direction == Direction::Backward {
-                let in_number = char_pos > 0 && constraints.prefer_digit_at(char_pos - 1);
+                let after_number = char_pos > 0 && constraints.prefer_digit_at(char_pos - 1);
                 candidates.retain(|t| match t.rule() {
-                    Some(Rule::Partword { .. }) => !in_number,
-                    Some(Rule::Endnum { .. }) => in_number,
+                    Some(Rule::Partword { .. }) => !after_number,
+                    Some(Rule::Endnum { .. }) => {
+                        after_number && !constraints.prefer_digit_at(char_pos + t.length())
+                    }
                     _ => true,
                 });
             }
