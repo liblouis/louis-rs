@@ -121,11 +121,11 @@ The indications keep their ~IndicationOrder~, so the order at one
 position doesn't change.
 
 Two places where liblouis's output depends on which opcodes a table
-defines are open. Each is to be decided as ADR-0018 asks, after checking the
-tables that rely on it, their braille codes and their YAML tests:
-follow liblouis where the tables need it, fix the tables upstream
-where the behaviour only comes from the opcodes they happen to define,
-or document the difference.
+defines are decided as ADR-0018 asks, after checking the tables that
+rely on them, their braille codes and their YAML tests: follow
+liblouis where the tables need it, fix the tables upstream where the
+behaviour only comes from the opcodes they happen to define, or
+document the difference.
 
 - For capitals, liblouis takes the words as split by spaces, unless
   the table has both ~begcapsword~ and ~capsmodechars~; then by the
@@ -134,6 +134,26 @@ or document the difference.
   ~et-6dot.utb~, ~fr-bfu-comp6.utb~, ~ht-g1.utb~ and
   ~nl-NL-g0.utb~. Every other table with ~begcapsword~ splits the
   words by spaces.
+
+  The split matters only for the number of words a passage counts:
+  either way the word indicator is repeated after a character that
+  ends it. Translating capital words joined by ~-~, ~,~, ~/~, ~'~ and
+  ~.~ with every table in ~tables/~, as is and with a ~capsmodechars~
+  added, changes the output of eight tables, all with
+  ~lencapsphrase 2~: ~es-no.utb~, ~no-no-g0.utb~ to ~no-no-g3.ctb~ and
+  ~vi-vn-g0.utb~ to ~vi-vn-g2.ctb~. In ~no-no-g0.utb~, "ABC-DEF" is
+  ⠠⠠⠁⠃⠉⠤⠠⠠⠙⠑⠋ with the words split by spaces, and a passage with them
+  split at the hyphen. No YAML test covers this. ~nl-NL-g0.utb~, the
+  one table with ~capsmodechars~ and a passage indicator, relies on
+  the split at the hyphen: ~nl-g0_harness.yaml~ expects
+  "HUIS-TUIN-EN-KEUKEN-MIDDELTJES" as a passage of five words.
+
+  Decision: the words are always split by the three properties, as the
+  manual describes ~capsmodechars~: a character that ends the
+  capitals word ends the word a passage counts. In the eight tables,
+  capital words joined by punctuation become a passage; where that is
+  wrong for their braille code, the table gets a ~capsmodechars~.
+
 - With ~endemphphrase … after~ or ~endcapsphrase after~, liblouis puts
   the phrase end after the trailing characters of the last word that
   don't carry the indication; with ~before~, it doesn't count them.
@@ -144,6 +164,8 @@ or document the difference.
     ~ru-litbrl.ctb~, ~sr-common.cti~, ~sv-6common.uti~,
     ~sv-8g0n.utb~, ~sw-ke-g1.utb~ and ~uk-eu.utb~, and the tables
     that include them
+
+  Still open.
 
 *** Positive Consequences
 
