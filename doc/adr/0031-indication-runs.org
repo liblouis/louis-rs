@@ -1,0 +1,168 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* DRAFT ADR-0031: Emphasis, capitals and modes as one model of runs, words and passages
+- Deciders :: CE
+- Date :: [2026-12-04 Fri]
+
+Technical Story: [[https://github.com/liblouis/louis-rs/issues/105][#105]], about 130 forward failures in liblouis's YAML
+suite (da-dk, nl-g0, de-g2-sbs, de-g0/g1/g2 and others); related
+[[https://github.com/liblouis/louis-rs/issues/71][#71]], [[https://github.com/liblouis/louis-rs/issues/102][#102]], [[https://github.com/liblouis/louis-rs/issues/103][#103]].
+
+** Context and Problem Statement
+
+Emphasis, capitals and modes all mark a run of text: emphasis a run
+the caller marks with a typeform, capitals a run of uppercase letters,
+a mode a run of characters with an attribute, such as ~digit~ or a
+class of foreign letters. Each is indicated in tiers: a letter
+indicator for a single character, a word indicator, a passage or
+phrase indicator from ~len…phrase~ words on, and a begin and end
+indicator that can go anywhere. The table defines some of the tiers;
+a run takes the best one that is defined.
+
+The table also says, for each class, three things about a character:
+
+1. *In the run*: the character is emphasized, uppercase, or has the
+   mode's attribute.
+2. *Carries the indication*: a character that can be in the run or
+   not. One that can't, neither starts nor ends a run. For emphasis
+   that is every character but the spaces, or with ~noemphchars~
+   every character but those; for capitals the letters with case; for
+   a mode the characters with its attribute and the characters with
+   the same base. In "ABC%ABC" the ~%~ carries no capitals, so the
+   capitals run on across it.
+3. *Keeps a word indicator going*: a character after which a word
+   indicator still holds. One that doesn't, ends the word for the
+   indication, and a run that goes on after it needs its indicator
+   again. For emphasis these are the letters and, by default, every
+   character but the spaces, or with ~emphmodechars~ only the letters
+   and those characters; for capitals the letters and the
+   ~capsmodechars~; for ~digit~ the digits, ~litdigit~ and the numeric
+   mode characters; for other modes the letters.
+
+The words a word or passage indicator counts are the stretches between
+characters that neither carry the indication nor keep it going.
+
+liblouis resolves all three kinds of indication with these three
+properties and the same steps: find the runs, mark a run as letters or
+words, turn enough consecutive whole words into a passage, repeat a
+word indicator after a character that ends it, and fall back to a
+letter indicator per character where a tier is missing.
+
+louis-rs has two engines, one for emphasis (~indication/emphasis.rs~)
+and one shared by capitals and modes (~class_indicator.rs~, used by
+~uppercase.rs~ and ~mode.rs~), and neither keeps the three properties
+apart:
+
+- The emphasis engine has one predicate, word separator, for both
+  "carries" and "keeps going". It reads ~emphmodechars~ as separators,
+  the opposite of their meaning: ~emphmodechars underline -~ should
+  keep "well-known" one word, and gives two. ~noemphchars~ are taken
+  out of the run and split it, where they should only not carry the
+  indication.
+- The capitals and mode engine has one set, letters, for both "carries"
+  and the word boundary. A ~begcaps~ run stops at the first character
+  that isn't a letter, and a letter without case ends a capitals run.
+  ~base~ letters and ~numericmodechars~ don't end a ~digit~ mode as
+  they should.
+- The tiers are chosen run by run in each engine with its own fallback
+  order. A table with only phrase indicators (~da-dk-g16.ctb~) gives a
+  run below ~lenemphphrase~ words no indicator at all, where it should
+  use the phrase indicators for any run. ~begemph~ wins over
+  ~emphletter~ for a single letter, where the letter indicator should.
+
+[[https://github.com/liblouis/louis-rs/issues/105][#105]] lists the failing tests for each of these.
+
+** Decision Drivers
+
+- Precomputed, immutable indications (ADR-0005), ordered by
+  ~IndicationOrder~ (ADR-0026).
+- One model for the three kinds of indication, so a fix to one is a
+  fix to all, and the table opcodes mean the same in each.
+- The same output as liblouis where its behaviour follows from the
+  table; where it doesn't, a table fix or a documented difference
+  (ADR-0018), not a copy.
+- Steps that can be tested on their own.
+
+** Considered Options
+
+1. Fix the symptoms one by one in the two engines.
+2. One engine for emphasis, capitals and modes. Each class gives the
+   three properties as character sets and its indicators; the engine
+   finds runs, then words, then passages, then the repeats inside a
+   word, then the fallbacks, each step a function from the text and
+   the previous step's result.
+3. Port liblouis's resolution steps as they are, with their shared
+   per-position mark buffer.
+
+** Decision Outcome
+
+Chosen option: 2, because the failures come from the model, not from
+single rules: with option 1, a fix in one engine leaves the same case
+open in the other. Option 3 would bring the steps but also the way
+they share and undo each other's marks, which is hard to test and to
+reason about, and it carries over behaviour that depends on which
+opcodes a table happens to define rather than on what they say
+(below).
+
+The engine replaces ~emphasis.rs~'s ~ClassIndicator~ and
+~class_indicator.rs~. ~uppercase.rs~, ~mode.rs~ and ~emphasis.rs~ keep
+their builders and turn the table's opcodes into the three sets:
+
+| Kind     | In the run    | Carries                          | Keeps a word going                           |
+|----------+---------------+----------------------------------+----------------------------------------------|
+| emphasis | the typeform  | all but spaces, or ~noemphchars~ | all but spaces, or letters + ~emphmodechars~ |
+| capitals | uppercase     | letters with case                | letters + ~capsmodechars~                    |
+| ~digit~  | ~digit~       | digits and their bases           | digits, ~litdigit~, numeric mode chars       |
+| a mode   | the attribute | the attribute and its bases      | letters                                      |
+
+The indications keep their ~IndicationOrder~, so the order at one
+position doesn't change.
+
+Two places where liblouis's output depends on which opcodes a table
+defines are open. Each is to be decided as ADR-0018 asks, after checking the
+tables that rely on it, their braille codes and their YAML tests:
+follow liblouis where the tables need it, fix the tables upstream
+where the behaviour only comes from the opcodes they happen to define,
+or document the difference.
+
+- For capitals, liblouis takes the words as split by spaces, unless
+  the table has both ~begcapsword~ and ~capsmodechars~; then by the
+  three properties. The table can't say which it means. In liblouis's
+  ~tables/~, only these have both: ~en-us-comp6.ctb~, ~es-g1.ctb~,
+  ~et-6dot.utb~, ~fr-bfu-comp6.utb~, ~ht-g1.utb~ and
+  ~nl-NL-g0.utb~. Every other table with ~begcapsword~ splits the
+  words by spaces.
+- With ~endemphphrase … after~ or ~endcapsphrase after~, liblouis puts
+  the phrase end after the trailing characters of the last word that
+  don't carry the indication; with ~before~, it doesn't count them.
+  [[https://github.com/liblouis/louis-rs/issues/71][#71]] is the capitals form of this. These files have ~after~:
+  - the 13 ~da-dk-g*.ctb~ tables
+  - ~de-g0-core.uti~, ~en-ueb-g1.ctb~, ~en-us-emphasis.uti~,
+    ~hr-translation.cti~, ~lo-g1.utb~, ~no-no-g0.utb~,
+    ~ru-litbrl.ctb~, ~sr-common.cti~, ~sv-6common.uti~,
+    ~sv-8g0n.utb~, ~sw-ke-g1.utb~ and ~uk-eu.utb~, and the tables
+    that include them
+
+*** Positive Consequences
+
+- ~emphmodechars~, ~noemphchars~, ~capsmodechars~ and the numeric mode
+  characters mean what the liblouis manual says, in every kind of
+  indication.
+- A table with any subset of the tiers gets the same fallback for
+  emphasis, capitals and modes.
+- One engine instead of two, each step with its own tests.
+
+*** Negative Consequences
+
+- The three modules change together, in one larger change; the YAML
+  suite is the check that nothing else moves.
+- The open points above may need a table fix or an entry in
+  ~Differences_From_Liblouis.md~.
+
+** Links
+
+- Builds on [[file:0005-precomputed-indication-events.org][ADR-0005]] and [[file:0026-indication-order.org][ADR-0026]]
+- Related to [[file:0009-capsletter-vs-begcapsword.org][ADR-0009]], which chooses between two capitals tiers for a single letter
+- liblouis manual: ~emphmodechars~, ~noemphchars~, ~capsmodechars~, ~numericmodechars~
