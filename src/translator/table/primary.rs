@@ -97,6 +97,9 @@ pub struct PrimaryTable {
     fallback_definitions: CharacterDefinition,
     /// A mapping of characters and their respective [`ResolvedTranslation`]
     character_translations: CharacterTranslation,
+    /// The `digit` definitions that a `litdigit` overrides in `character_translations`:
+    /// computer braille writes a digit without a `comp6` rule by its definition
+    digit_definitions: CharacterTranslation,
     /// A prefix tree that contains all the translation rules and their
     /// [`ResolvedTranslations`](ResolvedTranslation)
     trie: Trie,
@@ -128,6 +131,7 @@ pub struct PrimaryTable {
 struct PrimaryTableBuilder {
     undefined: Option<String>,
     character_translations: CharacterTranslation,
+    digit_definitions: CharacterTranslation,
     trie: Trie,
     comp6_trie: Trie,
     nocross_trie: Trie,
@@ -182,6 +186,7 @@ impl PrimaryTableBuilder {
         Self {
             undefined: None,
             character_translations: CharacterTranslation::new(),
+            digit_definitions: CharacterTranslation::new(),
             trie: Trie::new()
                 .with_context(lookahead_classes.clone())
                 .with_lookbehind_classes(lookbehind_classes.clone())
@@ -464,6 +469,7 @@ impl PrimaryTableBuilder {
             ),
             undefined: self.undefined,
             character_translations: self.character_translations,
+            digit_definitions: self.digit_definitions,
             direction,
             fallback_definitions: ctx.character_definitions().clone(),
             trie: self.trie,
@@ -778,9 +784,18 @@ impl PrimaryTable {
                 Rule::Digit {
                     character, dots, ..
                 } => {
-                    // Skip forward translation when a litdigit rule exists for this character;
-                    // the litdigit rule is handled below and takes precedence.
-                    if !litdigit_chars.contains(character) {
+                    // Forward, a litdigit rule for this character takes precedence; the
+                    // definition is kept for computer braille
+                    if litdigit_chars.contains(character) {
+                        let translation = ResolvedTranslation::new(
+                            &character.to_string(),
+                            &dots.to_string(),
+                            1,
+                            TranslationStage::Main,
+                            rule.clone(),
+                        );
+                        builder.digit_definitions.insert(*character, translation);
+                    } else {
                         builder.insert_character(*character, &dots.to_string(), direction, rule);
                     }
                 }
@@ -2737,9 +2752,14 @@ impl PrimaryTable {
                     }
                 }
             } else if let Some(next_char) = chars.next() {
+                // no translation rule found; computer braille writes a digit by its
+                // definition
+                let definition = match self.digit_definitions.get(&next_char) {
+                    Some(t) if constraints.use_comp6_at(char_pos) => Some(t),
+                    _ => self.character_translations.get(&next_char),
+                };
                 char_pos += 1;
-                // no translation rule found
-                if let Some(translation) = self.character_translations.get(&next_char) {
+                if let Some(translation) = definition {
                     translations.push(translation.clone());
                 } else if let Some(ref replacement) = self.undefined {
                     // there is a rule for undefined characters
@@ -3075,6 +3095,29 @@ mod tests {
         );
         // fewer characters are left than the trigger has
         assert_eq!(words.spans("a ww", &[]), []);
+    }
+
+    #[test]
+    fn computer_braille_has_no_indicators_and_digits_by_their_definition() {
+        // as in ta-ta-g1.ctb, where a digit's definition is lowered and its litdigit isn't
+        let rules = [
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase w 2456"),
+            parse_rule("base uppercase A a"),
+            parse_rule("capsletter 6"),
+            parse_rule("digit 1 2"),
+            parse_rule("litdigit 1 1"),
+            parse_rule("numsign 3456"),
+            parse_rule("space \\s 0"),
+            parse_rule("begcomp 456-346"),
+            parse_rule("endcomp 456-156"),
+            parse_rule("compbrl ww"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("A1 wwA1"), "⠠⠁⠼⠁⠀⠸⠬⠺⠺⠁⠂⠸⠱");
     }
 
     /// A [`SearchPath`] rooted at the crate directory, for tests that `include` one of the

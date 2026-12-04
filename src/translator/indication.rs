@@ -239,6 +239,14 @@ impl Indicators {
         let mut indications: Vec<Vec<ResolvedTranslation>> = vec![vec![]; n + 1];
         let mut emphasis = vec![false; n + 1];
         for (pos, order, t) in ordered {
+            // computer braille is written character by character, without indicators
+            if order != IndicationOrder::ComputerBraille
+                && spans.iter().any(|span| {
+                    span.class() == EmphasisSpan::COMPUTER_BRAILLE && span.range().contains(&pos)
+                })
+            {
+                continue;
+            }
             emphasis[pos] |= !matches!(
                 order,
                 IndicationOrder::ComputerBraille
