@@ -54,6 +54,7 @@ pub mod largesign;
 pub mod lettersign;
 pub mod mode;
 pub mod numeric;
+mod tiers;
 pub mod uppercase;
 
 /// Finds maximal spans within `chars[start..end)` where `predicate` holds.

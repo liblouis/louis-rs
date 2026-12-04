@@ -144,7 +144,9 @@ turns `_N` into these two (`Test`'s `lookbehind`, `body`, `lookahead`) and rejec
 **Indicator.** Decides from the text alone where indication cells go, before translation.
 One per kind of indication: `uppercase`, `numeric`, `emphasis`, `computer_braille`,
 `lettersign`, and `mode` for the generic `begmode` family, which marks a run of any
-character class the way capitals are marked.
+character class the way capitals are marked. Emphasis decides where its indications go
+with `tiers::Tiers`, from what each character means for it: in the run, carrying the
+indication, ending a word (ADR-0031); capitals and modes are to follow.
 
 **`IndicationOrder`.** The order of the indications at one position: what closes there
 closes innermost first, then what opens there opens outermost first, capitals and modes

@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   computer braille, which needs no `emphclass` in the table (#94).
 
 ### Fixed
+- Emphasis is indicated where liblouis indicates it (#105, ADR-0031).
+  `emphmodechars` keep a word indicator going, rather than splitting the
+  word: with `emphmodechars underline -`, "well-known" has one word
+  indicator. `noemphchars` neither start nor end emphasis, rather than
+  splitting it. A table with only phrase indicators, such as `da-dk-g16`,
+  indicates any emphasis with them, not only four words or more. This
+  affects the Danish, Dutch and German tables most.
 - Back-translating a number, a cell that two `litdigit` rules define is read
   as the first one, as in liblouis. Tables that define their own digits
   before including `litdigits6Dots.uti` got the Western digit: with

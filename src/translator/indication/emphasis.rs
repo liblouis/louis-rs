@@ -11,354 +11,137 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use super::IndicationOrder;
+use super::tiers::{Character, Tiers};
 use crate::{
     emphasis::{Emphasis, EmphasisSpan},
-    parser::{AnchoredRule, CharacterClasses, Position, Rule},
+    parser::{AnchoredRule, CharacterClass, CharacterClasses, Position, Rule},
     translator::{ResolvedTranslation, table::TableContext},
 };
 
-/// Compiled indicator data for one emphasis class (e.g. "italic").
+/// The indicators of one emphasis class (e.g. "italic"), and the characters that change
+/// where it is indicated
 #[derive(Debug, Clone)]
 struct ClassIndicator {
     class_name: String,
-    /// Single-letter emphasis indicator (emphletter).
-    emphletter: Option<ResolvedTranslation>,
-    /// General start indicator (begemph), used for any emphasis boundary.
-    begemph: Option<ResolvedTranslation>,
-    /// General end indicator (endemph).
-    endemph: Option<ResolvedTranslation>,
-    /// Start of a word-level emphasis run (begemphword).
-    begemphword: Option<ResolvedTranslation>,
-    /// End of a word-level emphasis run (endemphword), only emitted mid-word.
-    endemphword: Option<ResolvedTranslation>,
-    /// Start of a phrase-level emphasis run (begemphphrase).
-    begemphphrase: Option<ResolvedTranslation>,
-    /// End of a phrase-level emphasis run (endemphphrase).
-    endemphphrase: Option<ResolvedTranslation>,
-    /// Whether endemphphrase is inserted before (true) or after (false) the trigger.
-    endemphphrase_before: bool,
-    /// Minimum words in a run to qualify as a phrase.
-    len_phrase: usize,
-    /// Characters where the emphasis *mode is maintained* across them (emphmodechars).
-    ///
-    /// These chars are transparent to emphasis in two ways: the overall emphasis
-    /// run stays active across them (so no indicator is closed and reopened), but
-    /// they still act as word separators — each word on either side gets its own
-    /// `begemphword`. Think of a hyphen in "well-known": one emphasis run, two
-    /// word indicators. Default (empty set) falls back to the table's space class.
+    tiers: Tiers,
+    /// The characters that, besides the letters, keep a word indicator going
+    /// (`emphmodechars`); without any, every character but a space does
     emphmodechars: HashSet<char>,
-    /// Characters that cannot carry emphasis (noemphchars).
-    ///
-    /// Their positions are forced inactive even when inside a span, splitting the
-    /// span into separate runs on either side.
+    /// The characters that can't carry the emphasis (`noemphchars`); without any, the
+    /// spaces can't
     noemphchars: HashSet<char>,
-    /// Table character classes, used to determine word separators.
+    letters: HashSet<char>,
     character_classes: CharacterClasses,
 }
 
 impl ClassIndicator {
     fn new(class_name: String) -> Self {
+        // a passage is four words unless `lenemphphrase` says otherwise
+        let mut tiers = Tiers::new();
+        tiers.phrase_length(4);
         ClassIndicator {
             class_name,
-            emphletter: None,
-            begemph: None,
-            endemph: None,
-            begemphword: None,
-            endemphword: None,
-            begemphphrase: None,
-            endemphphrase: None,
-            endemphphrase_before: true,
-            len_phrase: 4,
+            tiers,
             emphmodechars: HashSet::new(),
             noemphchars: HashSet::new(),
+            letters: HashSet::new(),
             character_classes: CharacterClasses::default(),
         }
     }
 
-    fn is_emphasis_word_separator(&self, ch: char) -> bool {
-        if self.emphmodechars.is_empty() {
-            self.character_classes.is_whitespace(ch)
-        } else {
-            self.emphmodechars.contains(&ch)
+    /// What this class says about each character of `chars`, with `spans` the emphasis
+    fn characters(&self, chars: &[char], spans: &[EmphasisSpan]) -> Vec<Character> {
+        let mut emphasized = vec![false; chars.len()];
+        for span in spans.iter().filter(|span| span.class() == self.class_name) {
+            let end = span.range().end.min(chars.len());
+            emphasized[span.range().start.min(end)..end].fill(true);
         }
-    }
-
-    /// Build a dense per-position active flag from the caller's emphasis spans.
-    ///
-    /// Positions occupied by `noemphchars` are forced to `false`, splitting the
-    /// span into separate runs around those characters.
-    fn active_positions(&self, chars: &[char], spans: &[EmphasisSpan]) -> Vec<bool> {
-        let n = chars.len();
-        let mut active = vec![false; n];
-        for span in spans {
-            if span.class() == self.class_name {
-                let end = span.range().end.min(n);
-                for pos in span.range().start..end {
-                    if !self.noemphchars.contains(&chars[pos]) {
-                        active[pos] = true;
-                    }
-                }
-            }
-        }
-        // a space neither starts nor ends emphasis: spaces between two emphasized
-        // characters are emphasized too, as in liblouis, unless they are `noemphchars`
-        let mut pos = 0;
-        while pos < n {
-            let gap_start = pos;
-            while pos < n
-                && !active[pos]
-                && self.character_classes.is_whitespace(chars[pos])
-                && !self.noemphchars.contains(&chars[pos])
-            {
-                pos += 1;
-            }
-            if pos > gap_start && gap_start > 0 && active[gap_start - 1] && pos < n && active[pos] {
-                active[gap_start..pos].fill(true);
-            }
-            pos += 1;
-        }
-        active
-    }
-
-    fn find_word_segments(
-        &self,
-        chars: &[char],
-        run_start: usize,
-        run_end: usize,
-    ) -> Vec<(usize, usize)> {
-        super::find_spans(chars, run_start, run_end, |c| {
-            !self.is_emphasis_word_separator(c)
-        })
-    }
-
-    fn is_indicating(&self) -> bool {
-        self.emphletter.is_some()
-            || self.begemphword.is_some()
-            || self.begemph.is_some()
-            || self.begemphphrase.is_some()
+        chars
+            .iter()
+            .zip(emphasized)
+            .map(|(&c, emphasized)| {
+                let space = self.character_classes.is_whitespace(c);
+                let carries = if self.noemphchars.is_empty() {
+                    !space
+                } else {
+                    !self.noemphchars.contains(&c)
+                };
+                let keeps_word = self.letters.contains(&c)
+                    || if self.emphmodechars.is_empty() {
+                        !space
+                    } else {
+                        self.emphmodechars.contains(&c)
+                    };
+                Character::new()
+                    .in_run(carries && emphasized)
+                    .carries(carries)
+                    .ends_word(!keeps_word)
+                    .space(space)
+            })
+            .collect()
     }
 
     /// The indicators for the emphasis of this class, each with its place among the
-    /// indicators at the same position: a run's begin indicators open as long as the run,
-    /// its end indicators close what it opened (see [`IndicationOrder`]).
+    /// indicators at the same position: a begin opens as long as what it begins, an end
+    /// closes what it ends (see [`IndicationOrder`]).
     fn emit(
         &self,
         chars: &[char],
-        active: &[bool],
+        spans: &[EmphasisSpan],
         definition_order: usize,
         result: &mut Vec<(usize, IndicationOrder, ResolvedTranslation)>,
     ) {
-        let n = chars.len();
-        let mut pos = 0;
-        while pos < n {
-            if !active.get(pos).copied().unwrap_or(false) {
-                pos += 1;
-                continue;
-            }
-            let run_start = pos;
-            while pos < n && active.get(pos).copied().unwrap_or(false) {
-                pos += 1;
-            }
-            let run_end = pos;
-            // a space doesn't start or end emphasis, so neither does it count for nesting
-            let opened = (run_start..run_end)
-                .find(|&i| !self.is_emphasis_word_separator(chars[i]))
-                .unwrap_or(run_start);
-            let until = (run_start..run_end)
-                .rev()
-                .find(|&i| !self.is_emphasis_word_separator(chars[i]))
-                .map_or(run_end, |i| i + 1);
-            let mut run = Vec::new();
-            self.emit_run(chars, run_start, run_end, &mut run);
-            result.extend(run.into_iter().map(|(pos, t)| {
-                let order = match t.rule() {
-                    Some(
-                        Rule::Endemph { .. }
-                        | Rule::Endemphword { .. }
-                        | Rule::Endemphphrase { .. },
-                    ) => IndicationOrder::EmphasisEnd {
+        let characters = self.characters(chars, spans);
+        let indications = self.tiers.indications(&characters);
+        for (i, (pos, t)) in indications.iter().enumerate() {
+            let order = match t.rule() {
+                Some(
+                    Rule::Endemph { .. } | Rule::Endemphword { .. } | Rule::Endemphphrase { .. },
+                ) => {
+                    // where what it ends began: the last begin before it
+                    let opened = indications[..i]
+                        .iter()
+                        .rev()
+                        .find(|(_, t)| !is_end(t))
+                        .map_or(0, |(p, _)| *p);
+                    IndicationOrder::EmphasisEnd {
                         opened: Reverse(opened),
                         definition_order,
-                    },
-                    _ => IndicationOrder::EmphasisBegin {
+                    }
+                }
+                _ => {
+                    // where what it begins ends: the next end, or for a word or a letter,
+                    // the end of the word
+                    let next_end = indications[i + 1..]
+                        .iter()
+                        .find(|(_, t)| is_end(t))
+                        .map(|(p, _)| *p);
+                    let word_end = (pos + 1..chars.len())
+                        .find(|&p| characters[p].separates_words())
+                        .unwrap_or(chars.len());
+                    let until = match t.rule() {
+                        Some(Rule::Emphletter { .. }) => pos + 1,
+                        Some(Rule::Begemphword { .. }) => {
+                            next_end.map_or(word_end, |e| e.min(word_end))
+                        }
+                        _ => next_end.unwrap_or(chars.len()),
+                    };
+                    IndicationOrder::EmphasisBegin {
                         until: Reverse(until),
                         definition_order: Reverse(definition_order),
-                    },
-                };
-                (pos, order, t)
-            }));
-        }
-    }
-
-    fn emit_run(
-        &self,
-        chars: &[char],
-        run_start: usize,
-        run_end: usize,
-        result: &mut Vec<(usize, ResolvedTranslation)>,
-    ) {
-        // begemph/endemph: general indicators that can start/end anywhere.
-        if let Some(begemph) = &self.begemph {
-            let effective_start = (run_start..run_end)
-                .find(|&i| !self.is_emphasis_word_separator(chars[i]))
-                .unwrap_or(run_start);
-            result.push((effective_start, begemph.clone()));
-
-            if let Some(endemph) = &self.endemph {
-                // Find the last non-mode-char position in the run. endemph goes
-                // at the next slot (= first trailing mode char, or n if none).
-                let effective_end = (run_start..run_end)
-                    .rev()
-                    .find(|&i| !self.is_emphasis_word_separator(chars[i]))
-                    .map(|i| i + 1)
-                    .unwrap_or(run_end);
-                result.push((effective_end, endemph.clone()));
-            }
-            return;
-        }
-
-        // begemphword / emphletter / begemphphrase path.
-        let words = self.find_word_segments(chars, run_start, run_end);
-        if words.is_empty() {
-            return;
-        }
-
-        // Strip leading/trailing mode chars inside the run before checking
-        // whether it aligns with word boundaries.  Runs that start or end with
-        // mode chars still begin/finish at a word boundary even if the adjacent
-        // character outside the run happens to be non-mode.
-        let effective_run_start = (run_start..run_end)
-            .find(|&i| !self.is_emphasis_word_separator(chars[i]))
-            .unwrap_or(run_start);
-        let starts_clean = effective_run_start == 0
-            || self.is_emphasis_word_separator(chars[effective_run_start.saturating_sub(1)]);
-        let effective_run_end = (run_start..run_end)
-            .rev()
-            .find(|&i| !self.is_emphasis_word_separator(chars[i]))
-            .map(|i| i + 1)
-            .unwrap_or(run_start);
-        let ends_clean = effective_run_end >= chars.len()
-            || self.is_emphasis_word_separator(chars[effective_run_end]);
-
-        if starts_clean && ends_clean {
-            self.emit_clean_words(&words, result);
-        } else if words.len() == 1 || self.begemphword.is_none() {
-            self.emit_partial(chars, run_start, run_end, &words, result);
-        } else {
-            // Several words, the first or the last only partly emphasized: indicated as
-            // words or as a phrase all the same, and the last word, if the emphasis ends
-            // inside it, closed with endemphword ("Escherichia coli." with the period
-            // not emphasized). A last word of one letter has emphletter, which needs none.
-            let closed = self.emit_clean_words(&words, result);
-            let (last_start, last_end) = *words.last().unwrap();
-            let letter = last_end - last_start == 1 && self.emphletter.is_some();
-            if let Some(end_t) = &self.endemphword
-                && !closed
-                && !letter
-                && !ends_clean
-            {
-                result.push((effective_run_end, end_t.clone()));
-            }
-        }
-    }
-
-    /// Emit indicators for emphasis that aligns cleanly with word boundaries. Whether it
-    /// closed the emphasis with an `endemphphrase` after the last word.
-    fn emit_clean_words(
-        &self,
-        words: &[(usize, usize)],
-        result: &mut Vec<(usize, ResolvedTranslation)>,
-    ) -> bool {
-        if let Some(begemphphrase) = &self.begemphphrase
-            && words.len() >= self.len_phrase
-        {
-            result.push((words[0].0, begemphphrase.clone()));
-
-            if self.endemphphrase_before {
-                // BANA-style: phrase covers all but the last word; the last
-                // word's begemphword indicator serves as the implicit phrase
-                // terminator ("close with the word indicator before the last
-                // italicized word").
-                let last = words.last().unwrap();
-                self.emit_single_word(last.0, last.1, result);
-            } else {
-                // Phrase brackets all words; explicit endemph after the last.
-                if let Some(end_t) = &self.endemphphrase {
-                    result.push((words.last().unwrap().1, end_t.clone()));
-                    return true;
+                    }
                 }
-            }
-            return false;
-        }
-        for &(ws, we) in words {
-            self.emit_single_word(ws, we, result);
-        }
-        false
-    }
-
-    /// Emit a begemphword (or emphletter for single chars) for one word.
-    /// No endemphword is needed when the word ends at a clean boundary.
-    fn emit_single_word(
-        &self,
-        word_start: usize,
-        word_end: usize,
-        result: &mut Vec<(usize, ResolvedTranslation)>,
-    ) {
-        if word_end - word_start == 1
-            && let Some(t) = &self.emphletter
-        {
-            result.push((word_start, t.clone()));
-            return;
-        }
-        if let Some(t) = &self.begemphword {
-            result.push((word_start, t.clone()));
-        }
-        // No endemphword: word ends at a space/boundary, so terminator is implicit.
-    }
-
-    /// Emit indicators for emphasis that starts or ends mid-word.
-    fn emit_partial(
-        &self,
-        chars: &[char],
-        run_start: usize,
-        run_end: usize,
-        words: &[(usize, usize)],
-        result: &mut Vec<(usize, ResolvedTranslation)>,
-    ) {
-        let total_chars: usize = words.iter().map(|(s, e)| e - s).sum();
-
-        if total_chars == 1
-            && let Some(t) = &self.emphletter
-        {
-            result.push((words[0].0, t.clone()));
-            return;
-        }
-
-        if let Some(t) = &self.begemphword {
-            result.push((run_start, t.clone()));
-            // endemphword is only needed when emphasis ends mid-word (the next
-            // character is not a word boundary and not end-of-string).
-            if let Some(end_t) = &self.endemphword
-                && run_end < chars.len()
-                && !self.is_emphasis_word_separator(chars[run_end])
-            {
-                result.push((run_end, end_t.clone()));
-            }
-            return;
-        }
-
-        // Phrase-only class (e.g. underline): no word indicator, use phrase indicators.
-        if let Some(t) = &self.begemphphrase {
-            result.push((run_start, t.clone()));
-            // Phrase indicators always need explicit closing; emit at run_end
-            // unless we're at end-of-string.
-            if let Some(end_t) = &self.endemphphrase
-                && run_end < chars.len()
-            {
-                result.push((run_end, end_t.clone()));
-            }
+            };
+            result.push((*pos, order, t.clone()));
         }
     }
+}
+
+fn is_end(t: &ResolvedTranslation) -> bool {
+    matches!(
+        t.rule(),
+        Some(Rule::Endemph { .. } | Rule::Endemphword { .. } | Rule::Endemphphrase { .. })
+    )
 }
 
 // ── Builder ─────────────────────────────────────────────────────────────────
@@ -393,19 +176,19 @@ impl IndicatorBuilder {
     }
 
     pub fn emphletter(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).emphletter = Some(ResolvedTranslation::indication(dots, origin));
+        self.class_mut(name).tiers.letter(dots, origin);
     }
 
     pub fn begemphword(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).begemphword = Some(ResolvedTranslation::indication(dots, origin));
+        self.class_mut(name).tiers.word(dots, origin);
     }
 
     pub fn endemphword(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).endemphword = Some(ResolvedTranslation::indication(dots, origin));
+        self.class_mut(name).tiers.word_end(dots, origin);
     }
 
     pub fn begemphphrase(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).begemphphrase = Some(ResolvedTranslation::indication(dots, origin));
+        self.class_mut(name).tiers.phrase_begin(dots, origin);
     }
 
     pub fn endemphphrase(
@@ -415,21 +198,21 @@ impl IndicatorBuilder {
         position: &Position,
         origin: &AnchoredRule,
     ) {
-        let class = self.class_mut(name);
-        class.endemphphrase = Some(ResolvedTranslation::indication(dots, origin));
-        class.endemphphrase_before = matches!(position, Position::Before);
+        self.class_mut(name)
+            .tiers
+            .phrase_end(dots, position, origin);
     }
 
     pub fn lenemphphrase(&mut self, name: &str, len: usize) {
-        self.class_mut(name).len_phrase = len;
+        self.class_mut(name).tiers.phrase_length(len);
     }
 
     pub fn begemph(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).begemph = Some(ResolvedTranslation::indication(dots, origin));
+        self.class_mut(name).tiers.begin(dots, origin);
     }
 
     pub fn endemph(&mut self, name: &str, dots: &str, origin: &AnchoredRule) {
-        self.class_mut(name).endemph = Some(ResolvedTranslation::indication(dots, origin));
+        self.class_mut(name).tiers.end(dots, origin);
     }
 
     pub fn emphmodechars(&mut self, name: &str, chars: &str) {
@@ -447,9 +230,13 @@ impl IndicatorBuilder {
             .filter_map(|name| {
                 let mut c = self.classes.remove(&name)?;
                 c.character_classes = ctx.character_classes().clone();
+                c.letters = ctx
+                    .character_classes()
+                    .get(&CharacterClass::Letter)
+                    .unwrap_or_default();
                 Some(c)
             })
-            .filter(|c| c.is_indicating())
+            .filter(|c| c.tiers.is_indicating())
             .collect();
         if classes.is_empty() {
             None
@@ -483,8 +270,7 @@ impl Indicator {
         let mut result = Vec::new();
         // the classes are in the order of their `emphclass` rules (`IndicatorBuilder`)
         for (definition_order, class) in self.classes.iter().enumerate() {
-            let active = class.active_positions(&chars, spans);
-            class.emit(&chars, &active, definition_order, &mut result);
+            class.emit(&chars, spans, definition_order, &mut result);
         }
         result
     }
@@ -603,33 +389,32 @@ mod tests {
     }
 
     #[test]
-    fn noemphchars_splits_span_into_two_runs() {
+    fn noemphchars_neither_start_nor_end_a_run() {
         let mut b = IndicatorBuilder::new();
         b.emphletter("italic", "⠨", &rule("always a 1"));
         b.noemphchars("italic", ",");
         let indicator = b.build(&TableContext::default()).unwrap();
 
-        // The comma cannot be emphasized, so "a,b" with a span over all three chars
-        // becomes two single-char runs — each gets emphletter.
+        // the comma doesn't end the run, so without a word indicator every character of
+        // it, the comma too, gets the letter indicator, as in liblouis: ⠨⠁⠨⠂⠨⠃
         let result = indicator.precompute("a,b", &[EmphasisSpan::new("italic", 0..3)]);
-        assert_eq!(outputs_at(&result, 0), vec!["⠨"]); // 'a'
-        assert!(outputs_at(&result, 1).is_empty()); // ',' — not indicated
-        assert_eq!(outputs_at(&result, 2), vec!["⠨"]); // 'b'
+        assert_eq!(outputs_at(&result, 0), vec!["⠨"]);
+        assert_eq!(outputs_at(&result, 1), vec!["⠨"]);
+        assert_eq!(outputs_at(&result, 2), vec!["⠨"]);
     }
 
     #[test]
-    fn emphmodechars_hyphen_splits_word_within_run() {
+    fn emphmodechars_keep_a_word_going() {
         let mut b = IndicatorBuilder::new();
         b.begemphword("italic", "⠨", &rule("always a 1"));
         b.emphmodechars("italic", " -");
-        let indicator = b.build(&TableContext::default()).unwrap();
+        let ctx = TableContext::compile(&[rule("lowercase a 1"), rule("punctuation - 36")]);
+        let indicator = b.build(&ctx.unwrap()).unwrap();
 
-        // Without emphmodechars the hyphen would be part of the word, giving one
-        // begemphword.  With '-' as a separator, "well" and "known" are two words
-        // — each gets its own begemphword, but the run is not closed between them.
-        let result = indicator.precompute("well-known", &[EmphasisSpan::new("italic", 0..10)]);
-        assert_eq!(outputs_at(&result, 0), vec!["⠨"]); // "well"
-        assert_eq!(outputs_at(&result, 5), vec!["⠨"]); // "known"
-        assert!(outputs_at(&result, 4).is_empty()); // '-' — no indicator
+        // the hyphen keeps the word going, so "aa-aa" is one word with one indicator, as
+        // "well-known" in liblouis
+        let result = indicator.precompute("aa-aa", &[EmphasisSpan::new("italic", 0..5)]);
+        assert_eq!(outputs_at(&result, 0), vec!["⠨"]);
+        assert!((1..=5).all(|pos| outputs_at(&result, pos).is_empty()));
     }
 }
