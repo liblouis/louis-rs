@@ -2256,26 +2256,24 @@ impl PrimaryTable {
                 .collect();
             // A `decpoint` or `midnum` can give its character a cell of its own, as
             // `decpoint . 3` does in it-it-comp6.utb, where "." is otherwise 256.
-            let decpoint_dots = rules.iter().filter_map(|rule| match &rule.rule {
-                Rule::Decpoint {
-                    character, dots, ..
-                } if numeric_mode_chars.contains(character) => Some(dots.to_string()),
-                Rule::Midnum { chars, dots, .. }
-                    if chars.chars().count() == 1
-                        && chars.chars().all(|c| numeric_mode_chars.contains(&c)) =>
-                {
-                    Some(dots.to_string())
-                }
-                _ => None,
-            });
-            // only single cells, a number can't continue across part of a multi-cell sign
-            let single_cell = |dots: &str| -> Option<char> {
-                let mut cells = dots.chars();
-                cells.next().filter(|_| cells.next().is_none())
-            };
-            // A cell continues a number only if it comes back as a numeric mode character:
+            let decpoint_dots: HashSet<String> = rules
+                .iter()
+                .filter_map(|rule| match &rule.rule {
+                    Rule::Decpoint {
+                        character, dots, ..
+                    } if numeric_mode_chars.contains(character) => Some(dots.to_string()),
+                    Rule::Midnum { chars, dots, .. }
+                        if chars.chars().count() == 1
+                            && chars.chars().all(|c| numeric_mode_chars.contains(&c)) =>
+                    {
+                        Some(dots.to_string())
+                    }
+                    _ => None,
+                })
+                .collect();
+            // Cells continue a number only if they come back as a numeric mode character:
             // Swedish lists the no-break space, but its blank cell is a space, defined first.
-            let char_cells: HashSet<char> = numeric_mode_chars
+            let char_dots: HashSet<String> = numeric_mode_chars
                 .iter()
                 .filter_map(|c| ctx.character_definitions().get(c))
                 .filter(|dots| {
@@ -2283,14 +2281,11 @@ impl PrimaryTable {
                         .character(dots)
                         .is_some_and(|c| numeric_mode_chars.contains(&c))
                 })
-                .filter_map(|dots| single_cell(dots))
-                .collect();
-            let decpoint_cells: HashSet<char> = decpoint_dots
-                .filter_map(|dots| single_cell(&dots))
+                .map(|dots| dots.to_string())
                 .collect();
             builder
                 .backward_numeric_constrainer
-                .numeric_mode_cells(&char_cells | &decpoint_cells);
+                .numeric_mode_dots(&char_dots | &decpoint_dots);
         }
         Ok(builder.build(direction, ctx))
     }
@@ -4329,6 +4324,31 @@ mod tests {
         .unwrap();
         assert_eq!(table.translate("⠼⠁⠖⠃"), "1+2");
         assert_eq!(table.translate("⠼⠁⠖⠀⠃"), "1+ b");
+    }
+
+    #[test]
+    fn backward_number_goes_on_across_a_numeric_mode_character_of_two_cells() {
+        // as in da-dk-g16.ctb, where "^" is ⠘⠬ and a `midendnumericmodechars`
+        let rules = [
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase b 12"),
+            parse_rule("lowercase j 245"),
+            parse_rule("litdigit 1 1"),
+            parse_rule("litdigit 2 12"),
+            parse_rule("litdigit 0 245"),
+            parse_rule("math ^ 45-346"),
+            parse_rule("midendnumericmodechars ^"),
+            parse_rule("numsign 3456"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table = PrimaryTable::compile(
+            &rules,
+            Direction::Backward,
+            TranslationStage::Main,
+            &context,
+        )
+        .unwrap();
+        assert_eq!(table.translate("⠼⠃⠘⠬⠁⠚"), "2^10");
     }
 
     #[test]

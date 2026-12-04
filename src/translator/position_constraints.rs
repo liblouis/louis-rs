@@ -757,9 +757,9 @@ pub struct BackwardNumericConstrainer {
     numsign_dots: Vec<String>,
     nonumsign_dots: Option<String>,
     digit_cells: HashSet<char>,
-    /// The cells of the `numericmodechars` and `midendnumericmodechars` characters,
+    /// The dots of the `numericmodechars` and `midendnumericmodechars` characters,
     /// such as a decimal comma, which a number continues across.
-    numeric_mode_cells: HashSet<char>,
+    numeric_mode_dots: Vec<String>,
     /// The dots of the `endnum` rules, which end a number unless a digit follows.
     endnum_dots: Vec<String>,
     letter_cells: HashSet<char>,
@@ -854,8 +854,8 @@ impl BackwardNumericConstrainer {
                 // liblouis ends a number only after a character that is neither a digit
                 // nor a numeric mode character, so in "10,5" the cell after the decimal
                 // comma is still a digit.
-                if self.numeric_mode_cells.contains(&chars[pos]) {
-                    pos += 1;
+                if let Some(len) = longest_match_at(&chars, pos, &self.numeric_mode_dots) {
+                    pos += len;
                     continue;
                 }
                 in_number = false;
@@ -1241,7 +1241,7 @@ pub struct BackwardNumericConstrainerBuilder {
     multind_numsign_dots: Vec<String>,
     nonumsign_dots: Option<String>,
     digit_cells: HashSet<char>,
-    numeric_mode_cells: HashSet<char>,
+    numeric_mode_dots: Vec<String>,
     endnum_dots: Vec<String>,
     letter_cells: HashSet<char>,
     inner_letter_cells: HashSet<char>,
@@ -1271,8 +1271,8 @@ impl BackwardNumericConstrainerBuilder {
         self.digit_cells = cells;
     }
 
-    pub fn numeric_mode_cells(&mut self, cells: HashSet<char>) {
-        self.numeric_mode_cells = cells;
+    pub fn numeric_mode_dots(&mut self, dots: HashSet<String>) {
+        self.numeric_mode_dots = dots.into_iter().collect();
     }
 
     pub fn endnum(&mut self, dots: &str) {
@@ -1332,7 +1332,7 @@ impl BackwardNumericConstrainerBuilder {
                 numsign_dots,
                 nonumsign_dots: self.nonumsign_dots,
                 digit_cells: self.digit_cells,
-                numeric_mode_cells: self.numeric_mode_cells,
+                numeric_mode_dots: self.numeric_mode_dots,
                 endnum_dots: self.endnum_dots,
                 letter_cells: self.letter_cells,
                 inner_letter_cells: self.inner_letter_cells,
