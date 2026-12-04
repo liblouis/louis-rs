@@ -85,6 +85,11 @@ pub enum Regexp {
     NotStartAnchor,
     /// Never matches, regardless of input. The negation of [`Empty`](Regexp::Empty).
     Never,
+    /// Zero-width assertion that matches unless the next character matches the test of a
+    /// single character it holds ([`CharacterClass`](Regexp::CharacterClass),
+    /// [`NotCharacterClass`](Regexp::NotCharacterClass) or [`Any`](Regexp::Any)). After a
+    /// repetition of that test, it makes the repetition take every character it can.
+    NotFollowedBy(Box<Regexp>),
 }
 
 impl Regexp {
@@ -136,6 +141,7 @@ impl Regexp {
             Regexp::NotEndAnchor => Regexp::EndAnchor,
             Regexp::StartAnchor => Regexp::NotStartAnchor,
             Regexp::NotStartAnchor => Regexp::StartAnchor,
+            Regexp::NotFollowedBy(regexp) => Regexp::NotFollowedBy(Box::new(regexp.negate())),
         }
     }
 
@@ -165,6 +171,7 @@ impl Regexp {
             Regexp::EndAnchor => Regexp::StartAnchor,
             Regexp::NotStartAnchor => Regexp::NotEndAnchor,
             Regexp::NotEndAnchor => Regexp::NotStartAnchor,
+            Regexp::NotFollowedBy(r) => Regexp::NotFollowedBy(rev(r)),
             other @ (Regexp::Any
             | Regexp::CharacterClass(_)
             | Regexp::NotCharacterClass(_)
@@ -292,6 +299,20 @@ impl Regexp {
             Regexp::StartAnchor => instructions.push(Instruction::AssertStart),
             Regexp::NotStartAnchor => instructions.push(Instruction::AssertNotStart),
             Regexp::Never => instructions.push(Instruction::Fail),
+            Regexp::NotFollowedBy(regexp) => match regexp.as_ref() {
+                Regexp::CharacterClass(characters) => {
+                    character_classes.push(characters.into());
+                    instructions.push(Instruction::AssertNextNotIn(character_classes.len() - 1));
+                }
+                Regexp::NotCharacterClass(characters) => {
+                    character_classes.push(characters.into());
+                    instructions.push(Instruction::AssertNextIn(character_classes.len() - 1));
+                }
+                Regexp::Any => instructions.push(Instruction::AssertEnd),
+                // the negation of `Any`, which no character matches
+                Regexp::Never => (),
+                _ => unreachable!("NotFollowedBy holds the test of a single character"),
+            },
         }
     }
 }
@@ -379,6 +400,12 @@ pub enum Instruction {
     AssertNotStart,
     /// Never matches, regardless of input
     Fail,
+    /// Zero-width assertion: succeeds if there is no input left or the next character
+    /// is not in the set of chars
+    AssertNextNotIn(CharacterClassIndex),
+    /// Zero-width assertion: succeeds if there is no input left or the next character
+    /// is in the set of chars
+    AssertNextIn(CharacterClassIndex),
 }
 
 /// Compiled version of [`Regexp`]. Contains bytecode and associated data structures
@@ -474,7 +501,7 @@ impl CompiledRegexp {
         // position counted in chars (the consumed span is reported in chars)
         sp: usize,
         cp: usize,
-        input_len: usize,
+        input: &str,
         at_start: bool,
         env: &Environment,
     ) {
@@ -484,7 +511,7 @@ impl CompiledRegexp {
         list.seen.insert(pc);
         match self.instructions[pc] {
             Instruction::Jump(target) => self.add_thread(
-                list, target, captured, consumed, sp, cp, input_len, at_start, env,
+                list, target, captured, consumed, sp, cp, input, at_start, env,
             ),
             Instruction::Split(a, b) => {
                 self.add_thread(
@@ -494,12 +521,12 @@ impl CompiledRegexp {
                     consumed.clone(),
                     sp,
                     cp,
-                    input_len,
+                    input,
                     at_start,
                     env,
                 );
                 self.add_thread(
-                    list, b, captured, consumed, sp, cp, input_len, at_start, env,
+                    list, b, captured, consumed, sp, cp, input, at_start, env,
                 );
             }
             Instruction::CaptureStart => self.add_thread(
@@ -511,7 +538,7 @@ impl CompiledRegexp {
                 consumed,
                 sp,
                 cp,
-                input_len,
+                input,
                 at_start,
                 env,
             ),
@@ -522,7 +549,7 @@ impl CompiledRegexp {
                 consumed,
                 sp,
                 cp,
-                input_len,
+                input,
                 at_start,
                 env,
             ),
@@ -535,7 +562,7 @@ impl CompiledRegexp {
                 cp..cp,
                 sp,
                 cp,
-                input_len,
+                input,
                 at_start,
                 env,
             ),
@@ -546,7 +573,7 @@ impl CompiledRegexp {
                 consumed.start..cp,
                 sp,
                 cp,
-                input_len,
+                input,
                 at_start,
                 env,
             ),
@@ -560,14 +587,14 @@ impl CompiledRegexp {
                         consumed,
                         sp,
                         cp,
-                        input_len,
+                        input,
                         at_start,
                         env,
                     );
                 }
             }
             Instruction::AssertEnd => {
-                if sp == input_len {
+                if sp == input.len() {
                     self.add_thread(
                         list,
                         pc + 1,
@@ -575,14 +602,14 @@ impl CompiledRegexp {
                         consumed,
                         sp,
                         cp,
-                        input_len,
+                        input,
                         at_start,
                         env,
                     );
                 }
             }
             Instruction::AssertMoreInput => {
-                if sp != input_len {
+                if sp != input.len() {
                     self.add_thread(
                         list,
                         pc + 1,
@@ -590,7 +617,7 @@ impl CompiledRegexp {
                         consumed,
                         sp,
                         cp,
-                        input_len,
+                        input,
                         at_start,
                         env,
                     );
@@ -605,7 +632,7 @@ impl CompiledRegexp {
                         consumed,
                         sp,
                         cp,
-                        input_len,
+                        input,
                         at_start,
                         env,
                     );
@@ -620,7 +647,27 @@ impl CompiledRegexp {
                         consumed,
                         sp,
                         cp,
-                        input_len,
+                        input,
+                        at_start,
+                        env,
+                    );
+                }
+            }
+            Instruction::AssertNextNotIn(index) | Instruction::AssertNextIn(index) => {
+                let in_class = matches!(self.instructions[pc], Instruction::AssertNextIn(_));
+                let holds = input[sp..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| self.character_classes[index].contains(c) == in_class);
+                if holds {
+                    self.add_thread(
+                        list,
+                        pc + 1,
+                        captured,
+                        consumed,
+                        sp,
+                        cp,
+                        input,
                         at_start,
                         env,
                     );
@@ -676,7 +723,7 @@ impl CompiledRegexp {
         let mut matched: Option<(CharacterRange, CharacterRange, usize, TranslationIndex)> = None;
 
         current.start_step();
-        self.add_thread(current, 0, 0..0, 0..0, sp, 0, input.len(), at_start, env);
+        self.add_thread(current, 0, 0..0, 0..0, sp, 0, input, at_start, env);
 
         while !current.threads.is_empty() {
             let next_char = input[sp..].chars().next();
@@ -703,7 +750,7 @@ impl CompiledRegexp {
                                 thread.consumed.clone(),
                                 sp + expected.len_utf8(),
                                 length + 1,
-                                input.len(),
+                                input,
                                 at_start,
                                 env,
                             );
@@ -720,7 +767,7 @@ impl CompiledRegexp {
                                 thread.consumed.clone(),
                                 sp + actual.len_utf8(),
                                 length + 1,
-                                input.len(),
+                                input,
                                 at_start,
                                 env,
                             );
@@ -737,7 +784,7 @@ impl CompiledRegexp {
                                 thread.consumed.clone(),
                                 sp + actual.len_utf8(),
                                 length + 1,
-                                input.len(),
+                                input,
                                 at_start,
                                 env,
                             );
@@ -754,7 +801,7 @@ impl CompiledRegexp {
                                 thread.consumed.clone(),
                                 sp + actual.len_utf8(),
                                 length + 1,
-                                input.len(),
+                                input,
                                 at_start,
                                 env,
                             );
@@ -771,7 +818,7 @@ impl CompiledRegexp {
                                 thread.consumed.clone(),
                                 sp + actual.len_utf8(),
                                 length + 1,
-                                input.len(),
+                                input,
                                 at_start,
                                 env,
                             );
@@ -786,7 +833,7 @@ impl CompiledRegexp {
                                 thread.consumed.clone(),
                                 sp + actual.len_utf8(),
                                 length + 1,
-                                input.len(),
+                                input,
                                 at_start,
                                 env,
                             );

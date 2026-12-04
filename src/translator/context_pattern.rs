@@ -94,14 +94,28 @@ impl Regexp {
         })
     }
 
+    /// A repeated test of a single character, which, as in liblouis, takes as many
+    /// characters as it can, up to its maximum, and the test after it starts there: `$l.`
+    /// followed by `"g"` doesn't match "big", as the "g" is a letter.
     fn quantified(self, quantifier: &Option<Quantifier>) -> Self {
+        let not_followed_by = Box::new(Regexp::NotFollowedBy(Box::new(self.clone())));
         match quantifier {
             None => self,
             Some(Quantifier::Number(n)) => Regexp::RepeatExactly(*n, Box::new(self)),
-            Some(Quantifier::Range(min, max)) => {
-                Regexp::RepeatAtLeastAtMost(*min, *max, Box::new(self))
+            Some(Quantifier::Range(min, max)) if min >= max => {
+                Regexp::RepeatExactly(*max, Box::new(self))
             }
-            Some(Quantifier::OneOrMore) => Regexp::OneOrMore(Box::new(self)),
+            // all the characters up to the maximum, or fewer when no more follow
+            Some(Quantifier::Range(min, max)) => Regexp::Either(
+                Box::new(Regexp::RepeatExactly(*max, Box::new(self.clone()))),
+                Box::new(Regexp::Concat(
+                    Box::new(Regexp::RepeatAtLeastAtMost(*min, max - 1, Box::new(self))),
+                    not_followed_by,
+                )),
+            ),
+            Some(Quantifier::OneOrMore) => {
+                Regexp::Concat(Box::new(Regexp::OneOrMore(Box::new(self))), not_followed_by)
+            }
         }
     }
 
@@ -492,6 +506,26 @@ mod tests {
             ResolvedTranslation::new("", "", 1, stage, None).with_length(1)
         );
         assert_eq!(re.find("def", &env), None);
+    }
+
+    #[test]
+    fn repeated_test_takes_all_it_can() {
+        let env = Environment::new();
+        let ctx = context(CharacterClass::Letter, &['b', 'g', 'i']);
+        let matches = |test: &str, input: &str| {
+            let tests = test::Parser::new(test).tests().unwrap();
+            let re = Regexp::from_test(&tests, true, &ctx).unwrap().compile();
+            re.is_match(input, &env)
+        };
+        // the repetition takes the "g", so none is left for the test after it
+        assert!(!matches(r#"$l."g""#, "big"));
+        assert!(matches(r#"$l."-""#, "bi-"));
+        // up to its maximum, after which the next test goes on
+        assert!(matches(r#"$l1-2"g""#, "big"));
+        assert!(!matches(r#"$l1-3"g""#, "big"));
+        // a negated test likewise takes everything that isn't a letter
+        assert!(!matches(r#"!$l."-""#, "--"));
+        assert!(matches(r#"!$l."g""#, "--g"));
     }
 
     /// `$a` is liblouis' "any character": it matches whatever is there, even with no

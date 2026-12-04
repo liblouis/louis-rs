@@ -91,7 +91,9 @@ impl CompiledRegexp {
                 | Instruction::AssertEnd
                 | Instruction::AssertMoreInput
                 | Instruction::AssertStart
-                | Instruction::AssertNotStart => stack.push(pc + 1),
+                | Instruction::AssertNotStart
+                | Instruction::AssertNextNotIn(_)
+                | Instruction::AssertNextIn(_) => stack.push(pc + 1),
                 Instruction::Char(c) | Instruction::CaseInsensitiveChar(c) => chars.push(c),
                 Instruction::Class(index) => chars.extend(self.character_classes[index].members()),
                 Instruction::Fail => (),
