@@ -90,8 +90,10 @@ reaches into it or joins onto it (`SpaceBeforeCursorWord`).
      (a leading `_N`) are checked backwards from the cursor. A `context` rule matches at the
      cursor and consumes the text before its `[` too, writing it by its character
      definitions, as liblouis does;
-3. **filters** the candidates by the constraints at this position, and by checks the trie
-   can't express (`prepunc`, `joinnum`, `repword`, ...);
+3. checks each candidate's **guards**, the conditions the trie can't express: the
+   constraints at this position (`prepunc`, `joinnum`, ...) and the **history**, the
+   translations chosen so far (`repword`, `lowword` after a `joinword`, backward whether
+   the text is in a number);
 4. picks the best candidate by **`Rank`** (`translation.rs`, ADR-0016), applies it, records
    its **effects** (a `context` rule's variables, `effect.rs`) and moves past the input it
    consumed. If nothing matches, the character's own definition applies, and failing that
@@ -159,7 +161,26 @@ picks the one candidate that wins.
 **Constrainer, `Constraint`.** Decides from the text alone where rules may or may not
 apply, before translation, as one set of flags per position. One per question: inside a
 number, inside a `nocont` word, a syllable start, a hyphenation break, backward after a
-number sign, and so on.
+letter sign, and so on.
+
+**Guard, history.** A condition a candidate must meet that the trie can't express,
+checked in the loop when the candidate is tried. Some guards read the constraints:
+`prepunc` where the punctuation scan allows it, `joinnum` before whitespace and a digit,
+no contraction in a `nocont` word. Others read the **history**, the translations chosen
+so far: no `lowword` after a `joinword` (`follows_joinword`), `repword` only between a
+word and its repetition (`repword::repeated_word`), and backward the text written so
+far, which the look-behind of backward rules reads. A condition that depends on an
+earlier choice is a guard on the history; a constrainer sees only the text and could
+only guess it.
+
+**`NumberMode`.** Number mode, backward: whether the text is in a number at this point,
+derived from the history as liblouis derives it from the rules it applied (ADR-0032). A
+`numsign`, a `multind` with one, or a `begnum` starts a number; a space, `endnum`, a
+letter, capital or computer braille indicator, or text after a digit that isn't a digit
+or a numeric mode character ends it. The guards for numbers read it: in a number a cell
+shared by a digit and a letter reads as the digit, and `endnum` applies. It keeps only
+what the table says about numbers, and the loop asks it with the history
+(`table/number_mode.rs`).
 
 **Rewriter.** Rewrites the chosen translations after the loop, where the result depends on
 the rule chosen rather than on the text. It may insert translations or change them:
@@ -195,6 +216,7 @@ consults `BegWordScanner` and `EndWordScanner` (backward word boundaries) and
 | the text, to decide where indication cells go                    | an indicator                               |
 | the text, to decide where rules may apply                        | a constrainer and a `Constraint` flag      |
 | which rule was chosen                                            | a rewriter                                 |
+| which rules were chosen before this position                     | a guard on the history, as `NumberMode`    |
 | which of several matching rules liblouis would prefer            | `Rank` (and an ADR)                        |
 | what the table author wrote in a pass                            | nothing: it's a table rule                 |
 
@@ -211,11 +233,12 @@ Backward translation runs the same machinery over braille, with these difference
 - **Indicators are rules.** An indicator's dots (`capsletter`, `numsign`, ...) go into the
   trie as rules that consume the cells and write nothing, ranked below the translation
   rules with the same dots (`Precedence::Indicator`, `Precedence::Emphasis`).
-- **Constrainers read cells**: after a number sign, a cell shared by a digit and a letter
-  reads as the digit (`PreferDigit` and the backward digit overrides); after a letter sign,
-  the word rules stay off (`NoContract`, `NoWholeWord`); after a `begcapsphrase` or
-  `begcaps`, the first `endcapsphrase` or `endcaps` cells end the passage
-  (`CapsPassageEnd`). Only there are they read as the end of the passage, even where a
+- **Number mode follows from the translations chosen** (`NumberMode`, ADR-0032), not from
+  the cells, as a cell can start a number in one reading and not in another: en-GB-g2
+  ⠇⠼⠁ is "£1", because ⠇ is read as `begnum £` rather than "l".
+- **Constrainers read cells**: after a letter sign, the word rules stay off (`NoContract`,
+  `NoWholeWord`); after a `begcapsphrase` or `begcaps`, the first `endcapsphrase` or
+  `endcaps` cells end the passage (`CapsPassageEnd`). Only there are they read as the end of the passage, even where a
   capital indicator has the same cells, such as UEB's `endcapsword` ⠠⠄. Anywhere else
   they keep their other meaning.
 - **Word boundaries** are decided from the text already written (`BegWordScanner`) and the
