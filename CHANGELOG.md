@@ -129,6 +129,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ⠇⠑⠛⠱⠑⠃⠃⠂⠂⠅⠊⠗⠈⠸⠝⠻⠄ is "legszebb,a királynő.", not "legszebb,,királynő.". And
   a letter sign isn't read right after a letter, so with `fr-bfu-g2.ctb`,
   where ⠰ is also `midword or`, ⠇⠰⠎⠟⠥⠄⠊⠎ is "lorsqu'ils", not "lorsqu'is".
+- Back-translating, a `nonumsign` is read only before a letter or a sign, as
+  in liblouis and as a `letsign` already was (#106). With nothing after it,
+  `en-ueb-g2.ctb`'s ⠰ comes back as undefined rather than as nothing. In
+  `no-no-g2.ctb`, ⠰⠠⠠⠝⠧⠧ gives "\56/NVV" rather than "NVV": a pass rule of
+  the table turns the ⠠⠠ after it into a cell that is neither, which
+  liblouis reads differently only because of liblouis/liblouis#2252.
 - Back-translating, an `endnum` doesn't apply where a `litdigit` cell
   follows, and a `midnum` needs one after it, as in liblouis (#75). With
   `hu-hu-g1.ctb`, ⠼⠁⠁⠄⠙⠑ is "11:45" by `midnum : 3`, not "11.45" by the
@@ -143,6 +149,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   minimum or the minimum plus a multiple of the rest, so with
   `hu-hu-g2.ctb`, "Gondos Réka" and "Francisco de Goya" were contracted
   where the table's `context` rules spell them out.
+- A repeated test in a `context`, `correct` or pass rule, such as `$l.` or
+  `%name.`, takes as many characters as it can, and the test after it
+  starts there, as in liblouis (#99). A shorter repetition matched too, so
+  with `hu-hu-g1.ctb` the rule `pass3 $D.$p%accentedletters.[@⠎⠣] ⠱`
+  turned the ⠎⠣ of "hűtészajjal" into ⠱. `es-g2.ctb`'s `!$xs.%kw` rules
+  matched only through such a shorter repetition, as `$x` is not
+  supported; until they name the class instead (liblouis/liblouis#2259),
+  `es-g2` doesn't mark foreign words such as "bikini" with ⠐.
 
 ## [0.4.1] - 2026-11-24
 
