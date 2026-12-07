@@ -33,9 +33,8 @@ use crate::{
             BackwardCapsPassageConstrainer, BackwardNoContractConstrainerBuilder,
             CapsNoContConstrainerBuilder, ComputerBrailleConstrainer, Constrainer, Constrainers,
             CursorWordConstrainer, HyphenationConstrainerBuilder, JoinConstrainerBuilder,
-            NoContConstrainerBuilder, NoContractionsConstrainer, NumericConstrainerBuilder,
-            PositionConstraints, PunctuationConstrainerBuilder, RepwordConstrainerBuilder,
-            TypeConstrainerBuilder,
+            NoContractionsConstrainer, NumericConstrainerBuilder, PositionConstraints,
+            PunctuationConstrainerBuilder, RepwordConstrainerBuilder, TypeConstrainerBuilder,
         },
         standing_alone::StandingAloneScanner,
         table::TableContext,
@@ -98,6 +97,8 @@ pub struct PrimaryTable {
     /// characters to their hex representation. Also lent to the `context` rules, whose `*`
     /// translates the characters between `[` and `]` by them
     fallback_definitions: CharacterDefinition,
+    literal_definitions: CharacterDefinition,
+    space_chars: HashSet<char>,
     /// A mapping of characters and their respective [`ResolvedTranslation`]
     character_translations: CharacterTranslation,
     /// The `digit` definitions that a `litdigit` overrides in `character_translations`:
@@ -155,7 +156,6 @@ struct PrimaryTableBuilder {
     type_constrainer: TypeConstrainerBuilder,
     punctuation_constrainer: PunctuationConstrainerBuilder,
     join_constrainer: JoinConstrainerBuilder,
-    nocont_constrainer: NoContConstrainerBuilder,
     capsnocont_constrainer: CapsNoContConstrainerBuilder,
     repword_constrainer: RepwordConstrainerBuilder,
     uppercase_letters: HashMap<char, char>,
@@ -220,7 +220,6 @@ impl PrimaryTableBuilder {
             type_constrainer: TypeConstrainerBuilder::new(),
             punctuation_constrainer: PunctuationConstrainerBuilder::new(),
             join_constrainer: JoinConstrainerBuilder::new(),
-            nocont_constrainer: NoContConstrainerBuilder::new(),
             capsnocont_constrainer: CapsNoContConstrainerBuilder::new(),
             repword_constrainer: RepwordConstrainerBuilder::new(),
             number_mode: NumberModeBuilder::default(),
@@ -438,6 +437,11 @@ impl PrimaryTableBuilder {
             digit_definitions: self.digit_definitions,
             direction,
             fallback_definitions: ctx.character_definitions().clone(),
+            literal_definitions: ctx.literal_definitions().clone(),
+            space_chars: ctx
+                .character_classes()
+                .get(&CharacterClass::Space)
+                .unwrap_or_default(),
             trie: self.trie,
             comp6_trie: self.comp6_trie,
             nocross_trie: self.nocross_trie,
@@ -474,10 +478,6 @@ impl PrimaryTableBuilder {
                         .then(|| self.join_constrainer.build())
                         .flatten()
                         .map(Constrainer::Join),
-                    (direction == Direction::Forward)
-                        .then(|| self.nocont_constrainer.build())
-                        .flatten()
-                        .map(Constrainer::NoCont),
                     (direction == Direction::Forward)
                         .then(|| self.capsnocont_constrainer.build())
                         .flatten()
@@ -581,7 +581,47 @@ impl PrimaryTable {
         ctx: &TableContext,
     ) -> Result<Self, CompileError> {
         // definition order is the order of `rules`, see `Rank::definition_order`
-        let rules = &in_definition_order(rules);
+        let mut ordered_rules = in_definition_order(rules);
+        if direction == Direction::Backward {
+            // C inserts an undefined indicator before the first character definition
+            // in a cell's chain. A later definition is then inserted before that
+            // zero-character indicator, ahead of the older definitions. The indicator
+            // itself is not a backward translation candidate. Preserve this ordering
+            // without treating `undefined` as an output rule.
+            let mut chains: HashMap<String, Vec<Option<usize>>> = HashMap::new();
+            for (index, anchored) in ordered_rules.iter().enumerate() {
+                if !anchored.rule.is_direction(direction) {
+                    continue;
+                }
+                if let Rule::Undefined { dots } = &anchored.rule {
+                    let cells = dots.to_string();
+                    if cells.chars().count() == 1 {
+                        chains.entry(cells).or_default().insert(0, None);
+                    }
+                } else if !matches!(anchored.rule, Rule::Litdigit { .. })
+                    && let Some((_, dots)) = anchored.rule.character_definition()
+                {
+                    let cells = dots.to_string();
+                    if cells.chars().count() == 1 {
+                        let chain = chains.entry(cells).or_default();
+                        let position = chain
+                            .iter()
+                            .position(Option::is_none)
+                            .unwrap_or(chain.len());
+                        chain.insert(position, Some(index));
+                    }
+                }
+            }
+            for chain in chains.into_values() {
+                let indices: Vec<_> = chain.into_iter().flatten().collect();
+                let mut slots = indices.clone();
+                slots.sort_unstable();
+                for (index, slot) in indices.into_iter().zip(slots) {
+                    ordered_rules[index].set_definition_order(slot);
+                }
+            }
+        }
+        let rules = &ordered_rules;
         // Word/number boundary checks must consult the classes of the characters they are
         // checked against. The lookahead (`Transition::End`, `ClassConstraints::following`)
         // reads the input, which is text forward and braille backward. The lookbehind
@@ -813,6 +853,7 @@ impl PrimaryTable {
                     }
                 }
                 Rule::Nonumsign { dots, .. } => {
+                    builder.number_mode.nonumsign(&dots.to_string(), rule);
                     builder.numeric_indicator.nonumsign(&dots.to_string(), rule);
                     builder.numeric_constrainer.nonumsign(&dots.to_string());
                     if direction == Direction::Backward
@@ -850,14 +891,9 @@ impl PrimaryTable {
                     builder
                         .uppercase_indicator
                         .capsletter(&dots.to_string(), rule);
-                    // See `backward_indicator_dots_available` for why this can be skipped.
-                    if direction == Direction::Backward
-                        && PrimaryTableBuilder::backward_indicator_dots_available(
-                            "capsletter",
-                            &dots.to_string(),
-                            &letter_dots,
-                        )
-                    {
+                    // C recognizes capsletter even when a script letter shares
+                    // its cells, including an indicator at the end of input.
+                    if direction == Direction::Backward {
                         builder.insert_backward_indicator(&dots.to_string(), rule);
                         builder
                             .backward_nocontract_constrainer
@@ -1377,8 +1413,10 @@ impl PrimaryTable {
                 },
                 Rule::Capsnocont {} => builder.capsnocont_constrainer.mark_present(),
                 Rule::Nocont { chars } => {
-                    // Forward only, like liblouis: no dots to back-translate from.
-                    builder.nocont_constrainer.nocont(chars);
+                    if direction == Direction::Forward {
+                        builder.trie.insert(chars, "", None, None, direction,
+                            ClassConstraints::default(), TranslationStage::Main, rule);
+                    }
                 }
                 // literal is a deprecated synonym of compbrl
                 Rule::Compbrl { chars, .. } | Rule::Literal { chars } => {
@@ -1888,7 +1926,7 @@ impl PrimaryTable {
                     // character definitions
                     let capture_target = match direction {
                         Direction::Forward => TranslationTarget::TranslateCapture,
-                        Direction::Backward => TranslationTarget::Capture,
+                        Direction::Backward => TranslationTarget::BackTranslateCapture,
                     };
                     builder.context_patterns.insert(
                         test,
@@ -1910,7 +1948,7 @@ impl PrimaryTable {
                 | Rule::Pass4 { .. }
                 | Rule::Display { .. } => (),
                 // collected into the table context (see `TableContext::compile`)
-                Rule::Attribute { .. }
+                Rule::CheckAttributes { .. } | Rule::Attribute { .. }
                 // read into the `StandingAloneScanner` before this loop
                 | Rule::Seqafterpattern { .. }
                 | Rule::Seqafterchars { .. }
@@ -2007,11 +2045,6 @@ impl PrimaryTable {
                 .unwrap_or_default(),
         );
         builder.capsnocont_constrainer.space_characters(
-            ctx.character_classes()
-                .get(&CharacterClass::Space)
-                .unwrap_or_default(),
-        );
-        builder.nocont_constrainer.space_characters(
             ctx.character_classes()
                 .get(&CharacterClass::Space)
                 .unwrap_or_default(),
@@ -2231,13 +2264,13 @@ impl PrimaryTable {
 
     fn context_candidates(
         &self,
+        source: &str,
         input: &str,
         preceding: &str,
         env: &Environment,
-        at_start: bool,
     ) -> Vec<ResolvedTranslation> {
         self.context_patterns
-            .find(input, preceding, env, at_start, &self.fallback_definitions)
+            .find_in(source, input, preceding, env, &self.fallback_definitions)
     }
 
     pub fn trace(&self, input: &str, options: &TranslationOptions) -> Vec<ResolvedTranslation> {
@@ -2252,6 +2285,14 @@ impl PrimaryTable {
         let mut output = String::new();
         let mut output_from = 0;
         let mut seen: HashSet<TranslationSubset> = HashSet::default();
+        // After a zero-width context action liblouis's posIncremented
+        // suppresses every context rule until input advances, including
+        // rules newly enabled by that action's variable assignments.
+        let mut context_fired_here = false;
+        let mut repeat_capitals = false;
+        // Input scalar, output step and input byte positions at the last word.
+        let mut last_word = (0usize, 0usize, 0usize);
+        let mut no_cont_until = 0usize;
         let mut char_pos: usize = 0;
         // A zero-length candidate (e.g. a zero-width `context`/`match` action) re-enters
         // the loop at the same char_pos without advancing, so indications must only be
@@ -2268,18 +2309,64 @@ impl PrimaryTable {
             None => options.emphasis().spans().to_vec(),
         };
 
-        let indications = self.indicators.precompute(input, &spans);
+        let indications = self.indicators.precompute_without_numeric(input, &spans);
+        let input_chars: Vec<_> = input.chars().collect();
+        let mut numeric_active = false;
         let constraints = self.constrainers.precompute(input, &spans, options);
+        let mut literal_positions = vec![false; input_chars.len()];
+        if self.direction == Direction::Forward {
+            for span in &spans {
+                if span.class() == crate::EmphasisSpan::NO_TRANSLATE {
+                    let end = span.range().end.min(literal_positions.len());
+                    if let Some(positions) = literal_positions.get_mut(span.range().start..end) {
+                        positions.fill(true);
+                    }
+                }
+            }
+        }
 
         loop {
+            if self.direction == Direction::Forward && last_pos != Some(char_pos) {
+                let preceding = &input[..input.len() - chars.as_str().len()];
+                if char_pos == 0
+                    || preceding
+                        .chars()
+                        .last()
+                        .is_some_and(|c| self.space_chars.contains(&c))
+                {
+                    last_word = (
+                        char_pos,
+                        translations.len(),
+                        input.len() - chars.as_str().len(),
+                    );
+                }
+            }
+            if literal_positions.get(char_pos) == Some(&true) {
+                let c = chars.next().expect("position belongs to the input");
+                let output = self.literal_definitions.get(&c).map_or("⠀", String::as_str);
+                translations.push(ResolvedTranslation::new(
+                    &c.to_string(),
+                    output,
+                    1,
+                    TranslationStage::Main,
+                    None,
+                ));
+                char_pos += 1;
+                repeat_capitals = false;
+                continue;
+            }
             if last_pos != Some(char_pos) {
                 // nor any other indicator in the word at the cursor
                 if !constraints.in_cursor_word_at(char_pos) {
                     translations.extend(indications.translations_at(char_pos));
                 }
                 seen.clear();
+                context_fired_here = false;
                 last_pos = Some(char_pos);
+            } else if repeat_capitals && !constraints.in_cursor_word_at(char_pos) {
+                translations.extend(indications.capitals_start_at(char_pos));
             }
+            repeat_capitals = false;
 
             // Backward, the lookbehind reads the output produced so far rather than the
             // preceding braille (liblouis's `back_setBefore`): a cell is ambiguous -- ⠂ is
@@ -2294,17 +2381,16 @@ impl PrimaryTable {
                 }
             };
 
-            // whether we're about to match starting at the true beginning of the whole input,
-            // needed by match/context rules anchored with liblouis' `^`/`` ` `` boundary markers
-            let at_start = chars.as_str().len() == input.len();
-
             // First check for nocross candidates
             let nocross =
                 self.nocross_candidates(chars.as_str(), preceding, char_pos, &constraints, partial);
             let nocross_candidate = nocross
                 .iter()
                 .filter(|t| self.respects_emphasis(t, char_pos, &indications))
-                .filter(|t| !(constraints.uncontracted_at(char_pos) && Self::contracts(t)))
+                .filter(|t| {
+                    !((constraints.uncontracted_at(char_pos) || char_pos < no_cont_until)
+                        && Self::contracts(t))
+                })
                 // not in or into the word at the cursor, which is computer braille
                 .filter(|t| {
                     !constraints.in_cursor_word_at(char_pos)
@@ -2351,10 +2437,17 @@ impl PrimaryTable {
             // then search for context patterns, their look-behind checked backwards from the
             // cursor like `pre`. They match at the cursor and consume the text before their
             // brackets too.
-            let context_candidates =
-                self.context_candidates(chars.as_str(), reversed_preceding, &env, at_start);
-            // merge the candidates from the context patters with the candidates from the plain translations
-            candidates.extend(context_candidates);
+            if !context_fired_here {
+                candidates.extend(
+                    self.context_candidates(input, chars.as_str(), reversed_preceding, &env)
+                        .into_iter()
+                        .filter(|t| {
+                            self.direction != Direction::Backward
+                                || matches!(t.rule(), Some(Rule::Context { test, .. })
+                            if test.leading_literal_len() > 0)
+                        }),
+                );
+            }
 
             // Forward, some rules have a condition the trie can't express, so they're
             // inserted without it and gated here, mostly against the constrainers. A
@@ -2396,6 +2489,9 @@ impl PrimaryTable {
             // and stay.
             let in_number =
                 self.direction == Direction::Backward && self.number_mode.in_number(&translations);
+            if in_number && let Some(t) = self.number_mode.terminator(chars.as_str()) {
+                candidates.push(t.clone());
+            }
             if in_number
                 && let Some(next_char) = chars.clone().next()
                 && let Some(digit_translation) = self.number_mode.digit(next_char)
@@ -2423,7 +2519,7 @@ impl PrimaryTable {
                 });
             }
 
-            if constraints.uncontracted_at(char_pos) {
+            if constraints.uncontracted_at(char_pos) || char_pos < no_cont_until {
                 candidates.retain(|t| !Self::contracts(t));
             }
 
@@ -2500,13 +2596,63 @@ impl PrimaryTable {
                 candidates.extend(self.comp6_trie.find_translations(chars.as_str(), preceding));
             }
 
-            // use the longest translation
-            let candidate = candidates
+            // C liblouis first chooses a rule from the literal-character
+            // chains. A context chosen there short-circuits findForPassRule:
+            // a variable-only context must not reset its mode first.
+            let chain_context = candidates
                 .iter()
-                // drop translation candidates that we have applied already at this position in the
-                // input
                 .filter(|t| !seen.contains(&TranslationSubset::from(*t)))
-                .max_by_key(|translation| translation.rank(self.direction));
+                .filter(|t| {
+                    self.direction != Direction::Forward
+                        || !matches!(t.rule(), Some(Rule::Context { test, .. })
+                            if test.leading_literal_len() == 0)
+                })
+                .max_by_key(|translation| translation.rank(self.direction))
+                .filter(|t| {
+                    self.direction == Direction::Forward
+                        && matches!(t.rule(), Some(Rule::Context { .. }))
+                });
+            let candidate = chain_context.or_else(|| {
+                candidates
+                    .iter()
+                    // drop translation candidates that we have applied already at this position in the
+                    // input
+                    .filter(|t| !seen.contains(&TranslationSubset::from(*t)))
+                    .max_by_key(|translation| translation.rank(self.direction))
+            });
+            if self.direction == Direction::Forward && !constraints.use_comp6_at(char_pos) {
+                let previous = translations
+                    .iter()
+                    .rev()
+                    .find(|t| t.length() > 0 || matches!(t.rule(), Some(Rule::Context { .. })))
+                    .and_then(ResolvedTranslation::rule);
+                if let Some(sign) = self.indicators.numeric_at(
+                    &input_chars,
+                    char_pos,
+                    &mut numeric_active,
+                    previous,
+                    candidate.and_then(ResolvedTranslation::rule),
+                ) {
+                    translations.push(sign);
+                }
+            }
+            if candidate.is_some_and(|t| matches!(t.rule(), Some(Rule::Nocont { .. }))) {
+                // C's doNocont runs only if this rule is actually selected:
+                // an earlier contraction may already have consumed its text.
+                no_cont_until = char_pos
+                    + chars
+                        .as_str()
+                        .chars()
+                        .take_while(|c| !self.space_chars.contains(c))
+                        .count();
+                let byte = last_word.2;
+                chars = input[byte..].chars();
+                char_pos = last_word.0;
+                translations.truncate(last_word.1);
+                last_pos = None;
+                repeat_capitals = false;
+                continue;
+            }
             // A nocross rule wins if there is no plain candidate to beat (many, e.g.
             // liblouis' `nocross always en`, have no plain counterpart at all).
             if self.direction == Direction::Forward
@@ -2538,8 +2684,13 @@ impl PrimaryTable {
                 chars.nth(consumed - 1);
                 char_pos += consumed;
             } else if let Some(t) = candidate {
+                let cursor_comp = constraints.in_cursor_word_at(char_pos);
                 let t = &self.swallow_following(t.clone(), chars.as_str(), char_pos, &constraints);
                 if t.length() == 0 {
+                    if matches!(t.rule(), Some(Rule::Context { .. })) {
+                        context_fired_here = true;
+                        repeat_capitals = self.direction == Direction::Forward;
+                    }
                     // if there is a zero-length translation candiate we run the risk of an infinite
                     // loop, so remember the current translation so we only apply it once
                     seen.insert(TranslationSubset::from(t));
@@ -2550,7 +2701,10 @@ impl PrimaryTable {
                 }
                 // there is a matching translation rule, a context rule's copied text a step of
                 // its own per character
-                translations.extend(split_copied(t.clone(), &self.fallback_definitions));
+                translations.extend(split_copied(
+                    t.clone().with_computer_braille_cursor(cursor_comp),
+                    &self.fallback_definitions,
+                ));
 
                 // update the environment if needed
                 if !t.effects().is_empty() {
@@ -2559,6 +2713,7 @@ impl PrimaryTable {
                     }
                 }
             } else if let Some(next_char) = chars.next() {
+                let cursor_comp = constraints.in_cursor_word_at(char_pos);
                 // no translation rule found; computer braille writes a digit by its
                 // definition
                 let definition = match self.digit_definitions.get(&next_char) {
@@ -2567,7 +2722,11 @@ impl PrimaryTable {
                 };
                 char_pos += 1;
                 if let Some(translation) = definition {
-                    translations.push(translation.clone());
+                    translations.push(
+                        translation
+                            .clone()
+                            .with_computer_braille_cursor(cursor_comp),
+                    );
                 } else if let Some(ref replacement) = self.undefined {
                     // there is a rule for undefined characters
                     let translation = ResolvedTranslation::new(
@@ -2577,7 +2736,7 @@ impl PrimaryTable {
                         TranslationStage::Main,
                         None, // FIXME: add the undefined rule here
                     );
-                    translations.push(translation);
+                    translations.push(translation.with_computer_braille_cursor(cursor_comp));
                 } else {
                     // otherwise handle it as a undefined character
                     let translation = ResolvedTranslation::new(
@@ -2587,7 +2746,7 @@ impl PrimaryTable {
                         TranslationStage::Main,
                         None,
                     );
-                    translations.push(translation);
+                    translations.push(translation.with_computer_braille_cursor(cursor_comp));
                 }
             } else {
                 // the chars iterator is exhausted — slot `n` translations were
@@ -2595,8 +2754,67 @@ impl PrimaryTable {
                 // iteration, so just break here.
                 break;
             }
+            // C backTranslateString considers unindexed contexts once after
+            // replacement, including at the end of input. It does not choose
+            // these rules before the first character or chain them repeatedly.
+            if self.direction == Direction::Backward && Self::runs_post_context(candidate) {
+                let contexts = self.context_candidates(
+                    input,
+                    chars.as_str(),
+                    &reversed[chars.as_str().len()..],
+                    &env,
+                );
+                let post = contexts
+                    .iter()
+                    .filter(|t| {
+                        matches!(t.rule(), Some(Rule::Context { test, .. })
+                        if test.leading_literal_len() == 0)
+                    })
+                    .min_by_key(|t| t.definition_order());
+                if let Some(t) = post {
+                    if t.length() > 0 {
+                        chars.nth(t.length() - 1);
+                        char_pos += t.length();
+                    }
+                    translations.extend(split_copied(t.clone(), &self.fallback_definitions));
+                    for effect in t.effects() {
+                        env.apply(effect);
+                    }
+                }
+            }
         }
         self.rewriters.apply(translations)
+    }
+
+    /// Indicator and join opcodes skip C's post-replacement context check.
+    fn runs_post_context(candidate: Option<&ResolvedTranslation>) -> bool {
+        !matches!(
+            candidate.and_then(ResolvedTranslation::rule),
+            Some(
+                Rule::Capsletter { .. }
+                    | Rule::Begcapsword { .. }
+                    | Rule::Endcapsword { .. }
+                    | Rule::Begcaps { .. }
+                    | Rule::Endcaps { .. }
+                    | Rule::Begcapsphrase { .. }
+                    | Rule::Endcapsphrase { .. }
+                    | Rule::Letsign { .. }
+                    | Rule::Nocontractsign { .. }
+                    | Rule::Nonumsign { .. }
+                    | Rule::Numsign { .. }
+                    | Rule::Begcomp { .. }
+                    | Rule::Endcomp { .. }
+                    | Rule::Emphletter { .. }
+                    | Rule::Begemphword { .. }
+                    | Rule::Endemphword { .. }
+                    | Rule::Begemph { .. }
+                    | Rule::Endemph { .. }
+                    | Rule::Begemphphrase { .. }
+                    | Rule::Endemphphrase { .. }
+                    | Rule::Joinnum { .. }
+                    | Rule::Joinword { .. }
+            )
+        )
     }
 
     /// Whether `t` comes from an opcode that liblouis switches off in a word with a
@@ -2608,6 +2826,7 @@ impl PrimaryTable {
             t.rule(),
             Some(
                 Rule::Always { .. }
+                    | Rule::Nocont { .. }
                     | Rule::Syllable { .. }
                     | Rule::Repeated { .. }
                     | Rule::Repword { .. }
@@ -3868,6 +4087,33 @@ mod tests {
     }
 
     #[test]
+    fn backward_capsletter_consumes_colliding_letter_cells_including_at_eof() {
+        // C 3.39: Kannada visarga shares dots 6 with en-in-g1's capsletter.
+        let rules = [
+            parse_rule("letter a 1"),
+            parse_rule("letter x 6"),
+            parse_rule("capsletter 6"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table = PrimaryTable::compile(
+            &rules,
+            Direction::Backward,
+            TranslationStage::Main,
+            &context,
+        )
+        .unwrap();
+        for (input, expected) in [
+            ("⠠", ""),
+            ("⠁⠠", "a"),
+            ("⠠⠁", "a"),
+            ("⠠⠠", ""),
+            ("⠁⠠⠁", "aa"),
+        ] {
+            assert_eq!(table.translate(input), expected, "{input}");
+        }
+    }
+
+    #[test]
     fn backward_capitals_come_from_the_base_rules() {
         // as in tr-g1.ctb, where `base uppercase İ i` comes before `lowercase i`: the dots
         // give the lowercase letter, never a `base` character,
@@ -4215,13 +4461,10 @@ mod tests {
     }
 
     #[test]
-    fn backward_capsletter_does_not_shadow_a_real_letter_sharing_its_dots() {
-        // Regression: some tables (e.g. Malayalam, Punjabi) include a shared subtable
-        // (en-in-g1.ctb) purely for other opcodes, whose capsletter/numsign happen to
-        // share dots with one of the table's own script letters (Malayalam "ഃ" and
-        // capsletter both use dots 6). Unlike the `$`/capsletter collision, the letter
-        // must win here — capsletter should not be recognized as an indicator at all
-        // for dots already claimed by a real letter.
+    fn backward_capsletter_follows_c_when_a_shared_subtable_collides_with_a_letter() {
+        // C 3.39 consumes the indicator even if another subtable uses the
+        // same dots for a script letter. This overrides the upstream Rust
+        // policy that interpreted the collision as accidental.
         let rules = [
             parse_rule("lowercase a 1"),
             parse_rule("letter b 6"),
@@ -4235,6 +4478,6 @@ mod tests {
             &context,
         )
         .unwrap();
-        assert_eq!(table.translate("⠠⠁"), "ba");
+        assert_eq!(table.translate("⠠⠁"), "a");
     }
 }

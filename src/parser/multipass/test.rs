@@ -12,9 +12,10 @@ use super::braille::{self, BrailleChars, is_braille_dot};
 /// not part of what the rule matches from its position. Only two uses of it make sense as
 /// a regular expression, and the parser turns them into parts of the test: a `_N` before
 /// anything that consumes characters looks behind the rule's position, and a `_N` after the
-/// last such test looks ahead of the match. Any other `_N` is rejected.
+/// last such test looks ahead of the match. Other valid uses retain a cursor program.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Test {
+    cursor_program: Option<Vec<TestInstruction>>,
     /// Checked before the rule's position, never consumed
     lookbehind: Vec<TestInstruction>,
     /// The N of the `_N` the look-behind steps back over, 0 without one
@@ -30,6 +31,7 @@ pub struct Test {
 impl Test {
     pub fn new(body: Vec<TestInstruction>) -> Self {
         Self {
+            cursor_program: None,
             lookbehind: Vec::new(),
             lookbehind_len: 0,
             body,
@@ -42,8 +44,16 @@ impl Test {
         &self.lookbehind
     }
 
+    pub fn lookbehind_len(&self) -> usize {
+        usize::from(self.lookbehind_len)
+    }
+
     pub fn body(&self) -> &[TestInstruction] {
         &self.body
+    }
+
+    pub fn cursor_program(&self) -> Option<&[TestInstruction]> {
+        self.cursor_program.as_deref()
     }
 
     pub fn lookahead(&self) -> &[TestInstruction] {
@@ -51,7 +61,7 @@ impl Test {
     }
 
     fn has_context(&self) -> bool {
-        !self.lookbehind.is_empty() || !self.lookahead.is_empty()
+        self.cursor_program.is_some() || !self.lookbehind.is_empty() || !self.lookahead.is_empty()
     }
 
     /// The text this test matches when it is only literals, ignoring the replacement
@@ -78,6 +88,43 @@ impl Test {
     /// variable tests, `!`, the brackets and anchors. Anything else first, such as a class,
     /// gives 0, and the rule is then tried at every position, ahead of the rule chosen there.
     pub fn leading_literal_len(&self) -> usize {
+        if let Some(program) = &self.cursor_program {
+            // C passFindCharacters walks the original instructions, accounting
+            // for fixed-width tests covered by a preceding rewind.
+            fn leading(tests: &[TestInstruction], back: &mut usize) -> Option<usize> {
+                for test in tests {
+                    match test {
+                        TestInstruction::Lookback(n) => *back += usize::from(*n),
+                        TestInstruction::String { .. } | TestInstruction::Dots { .. } => {
+                            let count = test.literal_count();
+                            if count > *back {
+                                return Some(count - *back);
+                            }
+                            *back -= count;
+                        }
+                        TestInstruction::Replace { tests } => {
+                            if let Some(length) = leading(tests, back) {
+                                return Some(length);
+                            }
+                        }
+                        TestInstruction::Negate { test } => {
+                            if let Some(length) = leading(std::slice::from_ref(test), back) {
+                                return Some(length);
+                            }
+                        }
+                        TestInstruction::Class { .. } | TestInstruction::Attributes { .. } => {
+                            match test.width() {
+                                Some(width) if width <= *back => *back -= width,
+                                _ => return Some(0),
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                None
+            }
+            return leading(program, &mut 0).unwrap_or(0);
+        }
         self.body
             .iter()
             .find_map(TestInstruction::leading_literal_len)
@@ -86,6 +133,9 @@ impl Test {
 
     /// How many characters the test spells out literally (`"..."` or `@...`), anywhere in it.
     pub fn literal_count(&self) -> usize {
+        if let Some(program) = &self.cursor_program {
+            return program.iter().map(TestInstruction::literal_count).sum();
+        }
         [&self.lookbehind, &self.body, &self.lookahead]
             .into_iter()
             .flatten()
@@ -107,6 +157,31 @@ impl Test {
     /// Turn the tests and `_N`s as written into a [`Test`]. Variable tests don't depend on
     /// the position, so they go to the body wherever they are.
     fn from_raw(raw: Vec<RawInstruction>) -> Result<Self, ParseError> {
+        if !raw
+            .iter()
+            .any(|instruction| matches!(instruction, RawInstruction::Lookback(_)))
+        {
+            return Self::from_regular_raw(raw);
+        }
+        let program: Vec<_> = raw
+            .iter()
+            .map(|instruction| match instruction {
+                RawInstruction::Lookback(length) => TestInstruction::Lookback(*length),
+                RawInstruction::Test(test) => test.clone(),
+            })
+            .collect();
+        match Self::from_regular_raw(raw) {
+            Ok(test) => Ok(test),
+            Err(ParseError::MisplacedLookback) => {
+                let mut test = Self::new(Vec::new());
+                test.cursor_program = Some(program);
+                Ok(test)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn from_regular_raw(raw: Vec<RawInstruction>) -> Result<Self, ParseError> {
         let mut raw = VecDeque::from(raw);
         let mut before = take_variables(&mut raw, Side::Front);
         let (lookbehind, lookbehind_len) = match raw.front() {
@@ -137,6 +212,7 @@ impl Test {
         }
         body.extend(after);
         Ok(Self {
+            cursor_program: None,
             lookbehind,
             lookbehind_len,
             body,
@@ -289,6 +365,7 @@ pub enum Quantifier {
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum TestInstruction {
+    Lookback(u8),
     Variable {
         var: u8,
         op: Operator,
@@ -331,6 +408,7 @@ impl TestInstruction {
             TestInstruction::Dots { dots } => dots.len(),
             TestInstruction::Replace { tests } => tests.iter().map(Self::literal_count).sum(),
             TestInstruction::Variable { .. }
+            | TestInstruction::Lookback(_)
             | TestInstruction::Attributes { .. }
             | TestInstruction::Class { .. }
             | TestInstruction::Negate { .. }
@@ -350,6 +428,7 @@ impl TestInstruction {
             TestInstruction::Negate { test } => test.leading_literal_len(),
             TestInstruction::Replace { tests } => tests.iter().find_map(Self::leading_literal_len),
             TestInstruction::Variable { .. }
+            | TestInstruction::Lookback(_)
             | TestInstruction::AtBeginning
             | TestInstruction::AtEnd => None,
         }
@@ -370,6 +449,7 @@ impl TestInstruction {
             TestInstruction::Negate { test } => test.width(),
             TestInstruction::Variable { .. } => Some(0),
             TestInstruction::AtBeginning
+            | TestInstruction::Lookback(_)
             | TestInstruction::AtEnd
             | TestInstruction::Replace { .. } => None,
         }
@@ -733,6 +813,12 @@ mod display {
     /// look-ahead and its `_N`, whatever order the table wrote them in
     impl std::fmt::Display for Test {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            if let Some(program) = &self.cursor_program {
+                for instruction in program {
+                    write!(f, "{instruction}")?;
+                }
+                return Ok(());
+            }
             if self.lookbehind_len > 0 {
                 write!(f, "_{}", self.lookbehind_len)?;
             }
@@ -777,6 +863,7 @@ mod display {
     impl std::fmt::Display for TestInstruction {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match self {
+                TestInstruction::Lookback(length) => write!(f, "_{length}"),
                 TestInstruction::Variable { var, op, operand } => {
                     write!(f, "#{}{}{}", var, op, operand)
                 }
@@ -910,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn misplaced_lookback() {
+    fn cursor_programs_keep_valid_non_regexp_lookbacks() {
         for test in [
             // in the middle, it-it-comp6.utb before liblouis/liblouis#2196
             "$s[@26a]@3456%mathnumber_$u.%mathop",
@@ -921,15 +1008,15 @@ mod tests {
             r#"_1$l."abc""#,
             // past the anchor
             "`_$d[@1]",
-            // inside a bracket or negated
-            r#"["a"_]"#,
-            r#""a"!_"#,
             // more than there is
             r#""ab"_3"#,
         ] {
-            assert_eq!(
-                Parser::new(test).tests(),
-                Err(ParseError::MisplacedLookback),
+            assert!(
+                Parser::new(test)
+                    .tests()
+                    .unwrap()
+                    .cursor_program()
+                    .is_some(),
                 "{test}"
             );
         }

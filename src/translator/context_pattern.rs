@@ -1,8 +1,6 @@
 //! Store and find context rules using a simple regexp engine ([`Regexp`](crate::translator::regexp))
 
-use std::collections::HashSet;
-
-use log::warn;
+use std::{borrow::Cow, collections::HashSet};
 
 use crate::parser::{Action, ActionInstruction, Direction, Quantifier, Test, TestInstruction};
 
@@ -26,8 +24,9 @@ impl Regexp {
         test: &Test,
         whole_match: bool,
         ctx: &CharacterClasses,
+        direction: Direction,
     ) -> Result<Self, CompileErrorKind> {
-        let body = Regexp::from_instructions(test.body(), whole_match, ctx)?;
+        let body = Regexp::from_instructions(test.body(), whole_match, ctx, direction)?;
         let body = if whole_match {
             Regexp::Consume(Box::new(body))
         } else {
@@ -35,7 +34,8 @@ impl Regexp {
         };
         let mut regexp = body;
         if !test.lookahead().is_empty() {
-            let lookahead = Regexp::from_instructions(test.lookahead(), whole_match, ctx)?;
+            let lookahead =
+                Regexp::from_instructions(test.lookahead(), whole_match, ctx, direction)?;
             regexp = Regexp::Concat(Box::new(regexp), Box::new(lookahead));
         }
         Ok(regexp)
@@ -45,13 +45,14 @@ impl Regexp {
         instructions: &[TestInstruction],
         whole_match: bool,
         ctx: &CharacterClasses,
+        direction: Direction,
     ) -> Result<Self, CompileErrorKind> {
         let Some((first, rest)) = instructions.split_first() else {
             return Ok(Regexp::Empty);
         };
-        let mut ast = Regexp::from_instruction(first, whole_match, ctx)?;
+        let mut ast = Regexp::from_instruction(first, whole_match, ctx, direction)?;
         for instruction in rest {
-            let other = Regexp::from_instruction(instruction, whole_match, ctx)?;
+            let other = Regexp::from_instruction(instruction, whole_match, ctx, direction)?;
             ast = Regexp::Concat(Box::new(ast), Box::new(other));
         }
         Ok(ast)
@@ -61,6 +62,7 @@ impl Regexp {
         instruction: &TestInstruction,
         whole_match: bool,
         ctx: &CharacterClasses,
+        direction: Direction,
     ) -> Result<Self, CompileErrorKind> {
         Ok(match instruction {
             TestInstruction::Variable { var, op, operand } => {
@@ -74,14 +76,22 @@ impl Regexp {
             TestInstruction::Class { name, quantifier } => {
                 Regexp::from_class(name, quantifier, ctx)?
             }
-            TestInstruction::Negate { test } => {
-                Regexp::from_instruction(test, whole_match, ctx)?.negate()
-            }
+            TestInstruction::Negate { test } => match (direction, test.as_ref()) {
+                (Direction::Backward, TestInstruction::Attributes { attrs, quantifier }) => {
+                    Regexp::from_multipass_attributes(attrs, &None, ctx)
+                        .backward_negated_attribute(quantifier)
+                }
+                (Direction::Backward, TestInstruction::Class { name, quantifier }) => {
+                    Regexp::from_class(name, &None, ctx)?.backward_negated_attribute(quantifier)
+                }
+                _ => Regexp::from_instruction(test, whole_match, ctx, direction)?.negate(),
+            },
             TestInstruction::Replace { tests } => {
                 let regexp = Regexp::Capture(Box::new(Regexp::from_instructions(
                     tests,
                     whole_match,
                     ctx,
+                    direction,
                 )?));
                 if whole_match {
                     regexp
@@ -91,7 +101,29 @@ impl Regexp {
             }
             TestInstruction::AtBeginning => Regexp::StartAnchor,
             TestInstruction::AtEnd => Regexp::EndAnchor,
+            TestInstruction::Lookback(_) => unreachable!("cursor program is compiled separately"),
         })
+    }
+
+    /// C's backward test advances over a matching prefix shorter than its
+    /// minimum, then succeeds on the mismatch without consuming that cell.
+    /// At least the minimum matching cells makes the negated test fail.
+    fn backward_negated_attribute(self, quantifier: &Option<Quantifier>) -> Self {
+        let minimum = match quantifier {
+            None | Some(Quantifier::OneOrMore) => 1,
+            Some(Quantifier::Number(n) | Quantifier::Range(n, _)) => *n,
+        };
+        if minimum == 0 {
+            return Regexp::Never;
+        }
+        let mismatch = Regexp::NotFollowedBy(Box::new(self.clone()));
+        if minimum == 1 {
+            return mismatch;
+        }
+        Regexp::Concat(
+            Box::new(Regexp::RepeatAtLeastAtMost(0, minimum - 1, Box::new(self))),
+            Box::new(mismatch),
+        )
     }
 
     /// A repeated test of a single character, which, as in liblouis, takes as many
@@ -151,10 +183,11 @@ impl Regexp {
                         characters.extend(chars);
                     }
                 }
-                // liblouis/liblouis#948 wants `$w` to `$z` gone, as they depend on the order of
-                // the `attribute` rules: say the rule misses them rather than honour them, until
-                // the tables no longer use them (ADR-0028)
-                Attribute::ByOrder(_) => warn!("$w to $z are not supported, the test omits them"),
+                Attribute::ByOrder(order) => {
+                    if let Some(chars) = ctx.by_order(*order) {
+                        characters.extend(chars);
+                    }
+                }
                 Attribute::Any => unreachable!("handled above"),
                 Attribute::Boundary => unreachable!("only in match patterns"),
             }
@@ -239,7 +272,9 @@ pub struct ContextPatternsBuilder {
 /// followed by the look-ahead, to run from the cursor.
 #[derive(Debug)]
 struct ContextRegexp {
+    cursor_program: Option<super::context_program::CursorProgram>,
     lookbehind: Option<CompiledRegexp>,
+    backward_lookbehind_len: Option<usize>,
     main: CompiledRegexp,
 }
 
@@ -308,22 +343,65 @@ impl ContextPatternsBuilder {
             // a display table is a plain character mapping, it has no context rules
             (TranslationStage::Display, _) => unreachable!(),
         };
-        let main = Regexp::from_test(&test, action.consumes_whole_match(), character_classes)
-            .map_err(|e| e.at(origin))?
-            .compile_with_payload(translation);
+        if let Some(program) = test.cursor_program() {
+            let Translation::Unresolved(unresolved) = &translation else {
+                unreachable!()
+            };
+            let cursor_program = super::context_program::CursorProgram::compile(
+                program,
+                character_classes,
+                unresolved.clone(),
+                action.consumes_whole_match(),
+                direction,
+            )
+            .map_err(|error| error.at(origin))?;
+            self.regexps.push(ContextRegexp {
+                cursor_program: Some(cursor_program),
+                lookbehind: None,
+                backward_lookbehind_len: None,
+                main: Regexp::Empty.compile_with_payload(translation),
+            });
+            return Ok(());
+        }
+        let main = Regexp::from_test(
+            &test,
+            action.consumes_whole_match(),
+            character_classes,
+            direction,
+        )
+        .map_err(|e| e.at(origin))?
+        .compile_with_payload(translation);
         let lookbehind = if test.lookbehind().is_empty() {
             None
         } else {
-            let lookbehind = Regexp::from_instructions(test.lookbehind(), false, character_classes)
-                .map_err(|e| e.at(origin))?;
-            Some(lookbehind.reverse().compile())
+            let lookbehind =
+                Regexp::from_instructions(test.lookbehind(), false, character_classes, direction)
+                    .map_err(|e| e.at(origin))?;
+            Some(if direction == Direction::Backward {
+                lookbehind.compile()
+            } else {
+                lookbehind.reverse().compile()
+            })
         };
-        self.regexps.push(ContextRegexp { lookbehind, main });
+        let backward_lookbehind_len = (direction == Direction::Backward && lookbehind.is_some())
+            .then(|| test.lookbehind_len());
+        self.regexps.push(ContextRegexp {
+            cursor_program: None,
+            lookbehind,
+            backward_lookbehind_len,
+            main,
+        });
         Ok(())
     }
 
     pub fn build(self) -> ContextPatterns {
         ContextPatterns {
+            backward_lookbehinds: self
+                .regexps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| r.backward_lookbehind_len.map(|_| i))
+                .collect(),
             index: FirstCharIndex::new(self.regexps.iter().map(|r| &r.main)),
             regexps: self.regexps,
         }
@@ -333,6 +411,7 @@ impl ContextPatternsBuilder {
 #[derive(Debug)]
 pub struct ContextPatterns {
     regexps: Vec<ContextRegexp>,
+    backward_lookbehinds: Vec<usize>,
     index: FirstCharIndex,
 }
 
@@ -352,6 +431,7 @@ impl ContextPatterns {
     /// out by `fallback_definitions`, as in liblouis's `copyCharacters`: a forward `context`
     /// rule puts each character's definition, a pass rule, given none, copies them. The
     /// candidate's `offset` is the number of those characters, see [`split_copied`].
+    #[cfg(test)]
     pub fn find(
         &self,
         input: &str,
@@ -360,11 +440,116 @@ impl ContextPatterns {
         at_start: bool,
         fallback_definitions: &CharacterDefinition,
     ) -> Vec<ResolvedTranslation> {
+        self.find_with_source(input, preceding, env, at_start, fallback_definitions, None)
+    }
+
+    pub fn find_in(
+        &self,
+        source: &str,
+        input: &str,
+        preceding: &str,
+        env: &Environment,
+        fallback_definitions: &CharacterDefinition,
+    ) -> Vec<ResolvedTranslation> {
+        self.find_with_source(
+            input,
+            preceding,
+            env,
+            source.len() == input.len(),
+            fallback_definitions,
+            Some(source),
+        )
+    }
+
+    fn find_with_source(
+        &self,
+        input: &str,
+        preceding: &str,
+        env: &Environment,
+        at_start: bool,
+        fallback_definitions: &CharacterDefinition,
+        source: Option<&str>,
+    ) -> Vec<ResolvedTranslation> {
         self.index
             .candidates(input)
             .iter()
-            .filter_map(|&i| {
+            .copied()
+            .filter(|&i| self.regexps[i].backward_lookbehind_len.is_none())
+            .chain(self.backward_lookbehinds.iter().copied())
+            .filter_map(|i| {
                 let r = &self.regexps[i];
+                if let Some(program) = &r.cursor_program {
+                    let whole: Cow<'_, str> = source.map(Cow::Borrowed).unwrap_or_else(|| {
+                        Cow::Owned(preceding.chars().rev().chain(input.chars()).collect())
+                    });
+                    return program.find(
+                        &whole,
+                        whole.len() - input.len(),
+                        env,
+                        fallback_definitions,
+                    );
+                }
+                if let Some(len) = r.backward_lookbehind_len {
+                    // C moves back first, then executes its tests forward. A
+                    // negated attribute may consume less than the rewind, so
+                    // the replacement can start before this invocation's cursor.
+                    let (prefix, prefix_start): (Cow<'_, str>, usize) = if let Some(source) = source
+                    {
+                        let end = source.len() - input.len();
+                        let start = if len == 0 {
+                            end
+                        } else {
+                            source[..end].char_indices().rev().nth(len - 1)?.0
+                        };
+                        (Cow::Borrowed(&source[start..end]), start)
+                    } else {
+                        let prefix: Vec<_> = preceding.chars().take(len).collect();
+                        if prefix.len() != len {
+                            return None;
+                        }
+                        (Cow::Owned(prefix.into_iter().rev().collect()), 0)
+                    };
+                    let at_beginning = source.map_or_else(
+                        || preceding.chars().nth(len).is_none(),
+                        |_| prefix_start == 0,
+                    );
+                    let l = r.lookbehind.as_ref()?.find_anchored(
+                        &prefix,
+                        env,
+                        at_beginning,
+                        fallback_definitions,
+                    )?;
+                    let consumed = l.weight();
+                    let retreat = len.checked_sub(consumed)?;
+                    let text: Cow<'_, str> = if let Some(source) = source {
+                        let offset = prefix
+                            .char_indices()
+                            .nth(consumed)
+                            .map_or(prefix.len(), |(b, _)| b);
+                        Cow::Borrowed(&source[prefix_start + offset..])
+                    } else {
+                        Cow::Owned(prefix.chars().skip(consumed).chain(input.chars()).collect())
+                    };
+                    let found = r.main.find_anchored(
+                        &text,
+                        env,
+                        at_beginning && consumed == 0,
+                        fallback_definitions,
+                    )?;
+                    let input: String = found.input().chars().skip(retreat).collect();
+                    let (length, offset, weight) = (
+                        found.length().saturating_sub(retreat),
+                        found.offset().saturating_sub(retreat),
+                        found.weight() + consumed,
+                    );
+                    return Some(
+                        found
+                            .with_input(&input)
+                            .with_length(length)
+                            .with_offset(offset)
+                            .with_weight(weight),
+                    );
+                }
                 let found = r
                     .main
                     .find_anchored(input, env, at_start, fallback_definitions)?;
@@ -450,6 +635,104 @@ pub fn split_copied(
     steps
 }
 
+/// Backward copy actions assign copied cells to their own output, after any
+/// literal prefix. Keeping the prefix in the same replacement would map the
+/// first input cell to the prefix instead (for example `"f"*` on "o").
+pub fn split_backward_copy(t: ResolvedTranslation) -> Vec<ResolvedTranslation> {
+    let action = match t.rule() {
+        Some(
+            crate::parser::Rule::Context { action, .. }
+            | crate::parser::Rule::Correct { action, .. },
+        ) => action,
+        _ => return vec![t],
+    };
+    let mut prefix = String::new();
+    let mut suffix = String::new();
+    let mut copied = false;
+    for instruction in action.actions() {
+        let literal = match instruction {
+            ActionInstruction::String { s } => s,
+            ActionInstruction::Dots { dots } => dots.to_string(),
+            ActionInstruction::Replace if !copied => {
+                copied = true;
+                continue;
+            }
+            ActionInstruction::Assignment { .. }
+            | ActionInstruction::Increment { .. }
+            | ActionInstruction::Decrement { .. }
+            | ActionInstruction::Ignore => continue,
+            _ => return vec![t],
+        };
+        if copied {
+            suffix.push_str(&literal);
+        } else {
+            prefix.push_str(&literal);
+        }
+    }
+    if !copied || prefix.is_empty() || t.offset() != 0 {
+        return vec![t];
+    }
+    let output = t.output();
+    let Some(rest) = output
+        .strip_prefix(&prefix)
+        .and_then(|s| s.strip_suffix(&suffix))
+    else {
+        return vec![t];
+    };
+    let mut result = vec![ResolvedTranslation::new(
+        "",
+        &prefix,
+        0,
+        t.stage(),
+        t.origin(),
+    )];
+    result.push(t.clone().with_output(rest));
+    if !suffix.is_empty() {
+        result.push(ResolvedTranslation::new(
+            "",
+            &suffix,
+            0,
+            t.stage(),
+            t.origin(),
+        ));
+    }
+    result
+}
+
+/// A pass action consisting of assignments and `*` preserves each copied
+/// character's position, rather than mapping the entire match to its start.
+pub fn split_identity_capture(t: ResolvedTranslation) -> Vec<ResolvedTranslation> {
+    let action = match t.rule() {
+        Some(
+            crate::parser::Rule::Correct { action, .. }
+            | crate::parser::Rule::Pass2 { action, .. }
+            | crate::parser::Rule::Pass3 { action, .. }
+            | crate::parser::Rule::Pass4 { action, .. },
+        ) => action,
+        _ => return vec![t],
+    };
+    let mut copies = 0;
+    for instruction in action.actions() {
+        match instruction {
+            ActionInstruction::Replace => copies += 1,
+            ActionInstruction::Assignment { .. }
+            | ActionInstruction::Increment { .. }
+            | ActionInstruction::Decrement { .. } => {}
+            _ => return vec![t],
+        }
+    }
+    if copies != 1 || t.input() != t.output() || t.input().chars().count() != t.length() {
+        return vec![t];
+    }
+    t.input()
+        .chars()
+        .map(|c| {
+            let character = c.to_string();
+            ResolvedTranslation::new(&character, &character, 1, t.stage(), t.origin())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,7 +754,9 @@ mod tests {
         let tests = test::Parser::new("\"abc\"").tests().unwrap();
         let stage = TranslationStage::Main;
         let ctx = CharacterClasses::default();
-        let re = Regexp::from_test(&tests, true, &ctx).unwrap().compile();
+        let re = Regexp::from_test(&tests, true, &ctx, Direction::Forward)
+            .unwrap()
+            .compile();
         assert_eq!(
             re.find("abc", &env).unwrap(),
             ResolvedTranslation::new("", "", 3, stage, None).with_length(3)
@@ -491,7 +776,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("1", &env).unwrap(),
@@ -514,7 +799,9 @@ mod tests {
         let ctx = context(CharacterClass::Letter, &['b', 'g', 'i']);
         let matches = |test: &str, input: &str| {
             let tests = test::Parser::new(test).tests().unwrap();
-            let re = Regexp::from_test(&tests, true, &ctx).unwrap().compile();
+            let re = Regexp::from_test(&tests, true, &ctx, Direction::Forward)
+                .unwrap()
+                .compile();
             re.is_match(input, &env)
         };
         // the repetition takes the "g", so none is left for the test after it
@@ -536,7 +823,9 @@ mod tests {
         let tests = test::Parser::new("$a").tests().unwrap();
         let stage = TranslationStage::Main;
         let ctx = CharacterClasses::default();
-        let re = Regexp::from_test(&tests, true, &ctx).unwrap().compile();
+        let re = Regexp::from_test(&tests, true, &ctx, Direction::Forward)
+            .unwrap()
+            .compile();
         assert_eq!(
             re.find("x", &env).unwrap(),
             ResolvedTranslation::new("", "", 1, stage, None).with_length(1)
@@ -556,7 +845,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("A", &env).unwrap(),
@@ -594,7 +883,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("%", &env).unwrap(),
@@ -623,7 +912,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a", &env).unwrap(),
@@ -652,7 +941,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("abc", &env).unwrap(),
@@ -683,7 +972,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a", &env).unwrap(),
@@ -720,7 +1009,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a1b", &env).unwrap(),
@@ -755,7 +1044,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a1b", &env).unwrap(),
@@ -802,7 +1091,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, Direction::Forward).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(re.find("a1b", &env), None);
         assert_eq!(re.find("a22b", &env), None);

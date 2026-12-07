@@ -1,0 +1,1971 @@
+# C liblouis 3.39.0 observations against NVDA liblouis commit
+# 2e775aca674cd2910e272eed7736acceb4c2e4a2. Run with both tables and
+# checkout root on LOUIS_TABLE_PATH. Expected values come from the C DLL.
+
+# arabic.grade2.issue.yaml:29
+display: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  word ربما 1235
+  partword ربما 36-1235
+  word ليس 123
+  partword ليس 36-123
+  word ولما 2456
+  partword ولما 36-2456
+table: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  word ربما 1235
+  partword ربما 36-1235
+  word ليس 123
+  partword ليس 36-123
+  word ولما 2456
+  partword ولما 36-2456
+flags:
+  testmode: forward
+tests:
+- - ربما ليس هو
+  - ⠗⠀⠇⠀⠓⠺
+
+# arabic.grade2.issue.yaml:29
+display: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  word ربما 1235
+  partword ربما 36-1235
+  word ليس 123
+  partword ليس 36-123
+  word ولما 2456
+  partword ولما 36-2456
+table: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  word ربما 1235
+  partword ربما 36-1235
+  word ليس 123
+  partword ليس 36-123
+  word ولما 2456
+  partword ولما 36-2456
+flags:
+  testmode: forward
+tests:
+- - وليس
+  - ⠺⠤⠇
+
+# arabic.grade2.issue.yaml:29
+display: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  word ربما 1235
+  partword ربما 36-1235
+  word ليس 123
+  partword ليس 36-123
+  word ولما 2456
+  partword ولما 36-2456
+table: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  word ربما 1235
+  partword ربما 36-1235
+  word ليس 123
+  partword ليس 36-123
+  word ولما 2456
+  partword ولما 36-2456
+flags:
+  testmode: forward
+tests:
+- - لربما
+  - ⠇⠤⠗
+
+# arabic.grade2.issue.yaml:70
+display: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  lowword ربما 1235
+  partword ربما 36-1235
+  lowword ليس 123
+  partword ليس 36-123
+  lowword ولما 2456
+  partword ولما 36-2456
+table: |
+  include tables/unicode.dis
+  include tables/ar-ar-g1.utb
+  lowword ربما 1235
+  partword ربما 36-1235
+  lowword ليس 123
+  partword ليس 36-123
+  lowword ولما 2456
+  partword ولما 36-2456
+flags:
+  testmode: forward
+tests:
+- - ليس ربما.
+  - ⠇⠀⠗⠃⠍⠁⠲
+
+# da-dk-6dot.yaml:17
+display: unicode-without-blank.dis
+table: da-dk-g16.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk-6dot.yaml:17
+display: unicode-without-blank.dis
+table: da-dk-g26.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk-8dot.yaml:15
+display: unicode-without-blank.dis
+table: da-dk-g08.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk-8dot.yaml:15
+display: unicode-without-blank.dis
+table: da-dk-g18.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk-8dot.yaml:15
+display: unicode-without-blank.dis
+table: da-dk-g28.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:32
+display: unicode-without-blank.dis
+table: da-dk-g16_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:598
+display: unicode-without-blank.dis
+table: da-dk-g16-lit_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:1123
+display: unicode-without-blank.dis
+table: da-dk-g26l_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:1813
+display: unicode-without-blank.dis
+table: da-dk-g26l-lit_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:2458
+display: unicode-without-blank.dis
+table: da-dk-g26_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:3210
+display: unicode-without-blank.dis
+table: da-dk-g26-lit_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:3918
+display: unicode-without-blank.dis
+table: da-dk-g08_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:4149
+display: unicode-without-blank.dis
+table: da-dk-g18_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:4637
+display: unicode-without-blank.dis
+table: da-dk-g28l_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# da-dk_1993.yaml:5259
+display: unicode-without-blank.dis
+table: da-dk-g28_1993.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - A
+  - ⠘⠁
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - B
+  - ⠘⠃
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - C
+  - ⠘⠉
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - D
+  - ⠘⠙
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - E
+  - ⠘⠑
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - F
+  - ⠘⠋
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - G
+  - ⠘⠛
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - H
+  - ⠘⠓
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - I
+  - ⠘⠊
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - J
+  - ⠘⠚
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - K
+  - ⠘⠅
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - L
+  - ⠘⠇
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - M
+  - ⠘⠍
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - N
+  - ⠘⠝
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - O
+  - ⠘⠕
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - P
+  - ⠘⠏
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Q
+  - ⠘⠟
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - R
+  - ⠘⠗
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - S
+  - ⠘⠎
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - T
+  - ⠘⠞
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - U
+  - ⠘⠥
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - V
+  - ⠘⠧
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - W
+  - ⠘⠺
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - X
+  - ⠘⠭
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Y
+  - ⠘⠽
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Z
+  - ⠘⠵
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Œ
+  - ⠘⠈⠪
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - À
+  - ⠘⠈⠷
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Â
+  - ⠘⠈⠡
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ä
+  - ⠘⠜
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ç
+  - ⠘⠈⠯
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - È
+  - ⠘⠈⠮
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - É
+  - ⠘⠈⠿
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ê
+  - ⠘⠈⠣
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ë
+  - ⠘⠈⠫
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ì
+  - ⠘⠈⠌
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Î
+  - ⠘⠈⠩
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ï
+  - ⠘⠈⠻
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ð
+  - ⠘⠈⠙
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ñ
+  - ⠘⠈⠝
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ò
+  - ⠘⠈⠬
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ô
+  - ⠘⠈⠹
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ö
+  - ⠘⠪
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ù
+  - ⠘⠈⠾
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Û
+  - ⠘⠈⠱
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ü
+  - ⠘⠳
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Þ
+  - ⠘⠈⠞
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: backward
+tests:
+- - ⠼⠓⠠⠋⠁⠉⠓
+  - 8fach
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: backward
+tests:
+- - ⠼⠋⠓⠠⠑⠗
+  - 68er
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - U-Bahn
+  - ⠘⠥⠤⠨⠃⠁⠓⠝
+
+# de-g0-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: backward
+tests:
+- - '⠐⠂⠤⠼⠙⠠⠁⠃⠉⠤ '
+  - '/-4abc- '
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Š
+  - ⠘⠈⠎
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ž
+  - ⠘⠈⠵
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ÿ
+  - ⠘⠈⠽
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Á
+  - ⠘⠈⠁
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ã
+  - ⠘⠈⠁
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Å
+  - ⠘⠈⠁
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Í
+  - ⠘⠈⠊
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ó
+  - ⠘⠈⠕
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Õ
+  - ⠘⠈⠕
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ø
+  - ⠘⠈⠕
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ú
+  - ⠘⠈⠥
+
+# de-g0-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g0-detailed.utb
+flags:
+  testmode: forward
+tests:
+- - Ý
+  - ⠘⠈⠽
+
+# de-g0.yaml:22
+display: unicode-without-blank.dis
+table: de-g0.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - A
+  - ⠘⠁
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - B
+  - ⠘⠃
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - C
+  - ⠘⠉
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - D
+  - ⠘⠙
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - E
+  - ⠘⠑
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - F
+  - ⠘⠋
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - G
+  - ⠘⠛
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - H
+  - ⠘⠓
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - I
+  - ⠘⠊
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - J
+  - ⠘⠚
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - K
+  - ⠘⠅
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - L
+  - ⠘⠇
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - M
+  - ⠘⠍
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - N
+  - ⠘⠝
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - O
+  - ⠘⠕
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - P
+  - ⠘⠏
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Q
+  - ⠘⠟
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - R
+  - ⠘⠗
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - S
+  - ⠘⠎
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - T
+  - ⠘⠞
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - U
+  - ⠘⠥
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - V
+  - ⠘⠧
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - W
+  - ⠘⠺
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - X
+  - ⠘⠭
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Y
+  - ⠘⠽
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Z
+  - ⠘⠵
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Œ
+  - ⠘⠈⠪
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - À
+  - ⠘⠈⠷
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Â
+  - ⠘⠈⠡
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ä
+  - ⠘⠜
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ç
+  - ⠘⠈⠯
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - È
+  - ⠘⠈⠮
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - É
+  - ⠘⠈⠿
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ê
+  - ⠘⠈⠣
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ë
+  - ⠘⠈⠫
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ì
+  - ⠘⠈⠌
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Î
+  - ⠘⠈⠩
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ï
+  - ⠘⠈⠻
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ð
+  - ⠘⠈⠙
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ñ
+  - ⠘⠈⠝
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ò
+  - ⠘⠈⠬
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ô
+  - ⠘⠈⠹
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ö
+  - ⠘⠪
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ù
+  - ⠘⠈⠾
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Û
+  - ⠘⠈⠱
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ü
+  - ⠘⠳
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Þ
+  - ⠘⠈⠞
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: backward
+tests:
+- - ⠼⠓⠠⠋⠁⠹
+  - 8fach
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: backward
+tests:
+- - ⠼⠋⠓⠠⠑⠗
+  - 68er
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - U-Bahn
+  - ⠘⠥⠤⠨⠃⠁⠓⠝
+
+# de-g1-detailed-specs.yaml:12
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: backward
+tests:
+- - '⠐⠂⠤⠼⠙⠠⠁⠃⠉⠤ '
+  - '/-4abc- '
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Š
+  - ⠘⠈⠎
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ž
+  - ⠘⠈⠵
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ÿ
+  - ⠘⠈⠽
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Á
+  - ⠘⠈⠁
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ã
+  - ⠘⠈⠁
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Å
+  - ⠘⠈⠁
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Í
+  - ⠘⠈⠊
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ó
+  - ⠘⠈⠕
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Õ
+  - ⠘⠈⠕
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ø
+  - ⠘⠈⠕
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ú
+  - ⠘⠈⠥
+
+# de-g1-detailed-specs.yaml:230
+display: unicode-without-blank.dis
+table: de-g1-detailed.ctb
+flags:
+  testmode: forward
+tests:
+- - Ý
+  - ⠘⠈⠽
+
+# de-g1.yaml:22
+display: unicode-without-blank.dis
+table: de-g1.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# de-g2.yaml:22
+display: unicode-without-blank.dis
+table: de-g2.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# el-backward.yaml:15
+display: unicode-without-blank.dis
+table: el.ctb
+flags:
+  testmode: backward
+tests:
+- - ⠰⠠⠁⠠⠃⠠⠉⠠⠙⠠⠑⠠⠋⠠⠛⠠⠓⠠⠊⠠⠚⠠⠅⠠⠇⠠⠍⠠⠝⠠⠕⠠⠏⠠⠟⠠⠗⠠⠎⠠⠞⠠⠥⠠⠧⠠⠺⠠⠭⠠⠽⠠⠵
+  - ABCDEFGHIJKLMNOPQRSTUVWXYZ
+
+# en-gb-comp8.yaml:20
+display: unicode.dis
+table: en-gb-comp8.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# en-ueb-g2_backward.yaml:27
+display: unicode-without-blank.dis
+table: en-ueb-g2.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# en-ueb-symbols_harness.yaml:8
+display: unicode-without-blank.dis
+table: en-ueb-g1.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# es-g0-g1.yaml:8
+display: unicode-without-blank.dis
+table: Es-Es-G0.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# es-g0-g1.yaml:296
+display: unicode-without-blank.dis
+table: es.tbl
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# es-g2.yaml:19
+display: unicode-without-blank.dis
+table: es-g2.ctb
+flags:
+  testmode: forward
+tests:
+- - expresar
+  - ⠭⠏⠗⠫⠡
+
+# es-g2.yaml:19
+display: unicode-without-blank.dis
+table: es-g2.ctb
+flags:
+  testmode: forward
+tests:
+- - extraño
+  - ⠭⠞⠗⠁⠻⠕
+
+# fa-ir-g1-harness.yaml:7
+display: unicode-without-blank.dis
+table: fa-ir-g1.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# fr-bfu-g2_harness.yaml:8
+display: unicode-without-blank.dis
+table: fr-bfu-g2.ctb
+flags:
+  testmode: forward
+tests:
+- - foo [123+456+(789-789)] bar
+  - ⠋⠕⠕ ⠠⠷⠡⠣⠩⠖⠹⠱⠫⠖⠦⠻⠳⠪⠤⠻⠳⠪⠴⠾ ⠃⠈
+  - mode:
+    - compbrlAtCursor
+    outputPos:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    - 6
+    - 7
+    - 8
+    - 9
+    - 10
+    - 11
+    - 12
+    - 13
+    - 14
+    - 15
+    - 16
+    - 17
+    - 18
+    - 19
+    - 20
+    - 21
+    - 22
+    - 23
+    - 24
+    - 25
+    - 26
+    - 26
+    cursorPos:
+    - 7
+    - 8
+
+# fr-bfu-g2_harness.yaml:8
+display: unicode-without-blank.dis
+table: fr-bfu-g2.ctb
+flags:
+  testmode: forward
+tests:
+- - foo [123+456+(789-789)]=579 bar
+  - ⠋⠕⠕ ⠠⠷⠡⠣⠩⠖⠹⠱⠫⠖⠦⠻⠳⠪⠤⠻⠳⠪⠴⠾⠶⠱⠻⠪ ⠃⠈
+  - mode:
+    - compbrlAtCursor
+    outputPos:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    - 6
+    - 7
+    - 8
+    - 9
+    - 10
+    - 11
+    - 12
+    - 13
+    - 14
+    - 15
+    - 16
+    - 17
+    - 18
+    - 19
+    - 20
+    - 21
+    - 22
+    - 23
+    - 24
+    - 25
+    - 26
+    - 27
+    - 28
+    - 29
+    - 30
+    - 30
+    cursorPos:
+    - 7
+    - 8
+
+# grc-international-common.yaml:52
+display: unicode-without-blank.dis
+table: spaces.uti,grc-international-common.uti
+flags:
+  testmode: forward
+tests:
+- - Χριστος
+  - ⠨⠯⠗⠊⠎⠞⠕⠎
+
+# grc-international-common.yaml:52
+display: unicode-without-blank.dis
+table: spaces.uti,grc-international-decomposed.uti
+flags:
+  testmode: forward
+tests:
+- - Χριστος
+  - ⠨⠯⠗⠊⠎⠞⠕⠎
+
+# grc-international-common.yaml:52
+display: unicode-without-blank.dis
+table: spaces.uti,grc-international-composed.uti
+flags:
+  testmode: forward
+tests:
+- - Χριστος
+  - ⠨⠯⠗⠊⠎⠞⠕⠎
+
+# ht.yaml:21
+display: unicode.dis
+table: ht-g1.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# kn.yaml:52
+display: |
+  include unicode.dis
+  display 9 9
+  display a a
+table: kn.tbl
+flags:
+  testmode: backward
+tests:
+- - ⠴
+  - '"'
+
+# kn.yaml:52
+display: |
+  include unicode.dis
+  display 9 9
+  display a a
+table: kn.tbl
+flags:
+  testmode: backward
+tests:
+- - ⠒
+  - ':'
+
+# kn.yaml:52
+display: |
+  include unicode.dis
+  display 9 9
+  display a a
+table: kn.tbl
+flags:
+  testmode: backward
+tests:
+- - ⠼
+  - ''
+
+# kn.yaml:52
+display: |
+  include unicode.dis
+  display 9 9
+  display a a
+table: kn.tbl
+flags:
+  testmode: backward
+tests:
+- - ⠖
+  - '!'
+
+# ml.yaml:218
+display: unicode.dis
+table: ml.tbl
+flags:
+  testmode: forward
+tests:
+- - .1.5.3
+  - ⠲⠼⠁⠲⠼⠑⠲⠼⠉
+
+# ml.yaml:218
+display: unicode.dis
+table: ml.tbl
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# no.yaml:29
+display: unicode-without-blank.dis,no-no-g0.utb
+table: no-no-g0.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# no.yaml:29
+display: unicode-without-blank.dis,no-no-g0.utb
+table: no-no-g0.utb
+flags:
+  testmode: forward
+tests:
+- - Han kjøpte 1 1/2-litersflasker brus.
+  - ⠠⠓⠁⠝ ⠅⠚⠪⠏⠞⠑ ⠼⠁⠼⠁⠌⠼⠃⠤⠇⠊⠞⠑⠗⠎⠋⠇⠁⠎⠅⠑⠗ ⠃⠗⠥⠎⠄
+
+# no.yaml:1577
+display: unicode-without-blank.dis,no-no-g0.utb
+table: no-no-g1.ctb
+flags:
+  testmode: backward
+tests:
+- - ⠠⠙⠑⠞⠞⠑ ⠱ ⠠⠠⠎⠞⠕⠗⠞⠖
+  - Dette er STORT!
+
+# no.yaml:1591
+display: unicode-without-blank.dis,no-no-g0.utb
+table: no-no-g2.ctb
+flags:
+  testmode: backward
+tests:
+- - ⠰⠠⠠⠝⠧⠧
+  - NVV
+
+# no.yaml:1591
+display: unicode-without-blank.dis,no-no-g0.utb
+table: no-no-g2.ctb
+flags:
+  testmode: backward
+tests:
+- - ⠰⠠⠠⠝⠧⠧ ⠝⠧
+  - NVV nødvendig
+
+# no.yaml:1947
+display: unicode-without-blank.dis,no-no-g0.utb
+table: no-no-8dot-fallback-6dot-g0.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# pt.yaml:41
+display: unicode-without-blank.dis
+table: pt-pt-g1.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# pt.yaml:41
+display: unicode-without-blank.dis
+table: pt-pt-comp8.ctb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# pt.yaml:41
+display: unicode-without-blank.dis
+table: pt-comp6.utb
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# sl-g1.yaml:21
+display: unicode-without-blank.dis
+table: sl.tbl
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# tr.yaml:581
+display: unicode-without-blank.dis
+table: tr-g2.tbl
+flags:
+  testmode: forward
+tests:
+- - ':'
+  - ⠒
+
+# computer_braille.yaml:66
+display: tables/unicode-without-blank.dis
+table: |
+  space \s 0
+  letter a 1-1
+  letter a 1
+  letter a 2
+  letter b 12
+  letter c 14
+  comp6 a 2
+  comp6 b 23
+  comp6 c 25
+  begcomp 456-346
+  endcomp 456-156
+  always abc 123456
+  include tables/braille-patterns.cti
+flags:
+  testmode: forward
+tests:
+- - abc abc abc
+  - ⠿ ⠁⠃⠉ ⠿
+  - typeform:
+      no_translate: '    +++    '
+
+# inpos_outpos.yaml:223
+display: |
+  include tables/latinLetterDef6Dots.uti
+  noback correct `[$a] ?
+  # nofor correct `[]$a "f" # "true" insertion not possible
+  nofor correct `[$a] "f"*
+table: |
+  include tables/latinLetterDef6Dots.uti
+  noback correct `[$a] ?
+  # nofor correct `[]$a "f" # "true" insertion not possible
+  nofor correct `[$a] "f"*
+flags:
+  testmode: backward
+tests:
+- - oobar
+  - foobar
+  - inputPos:
+    - 0
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    outputPos:
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+
+# mixed-case.yaml:11
+display: |
+  include tables/de-chardefs6.cti
+  word mit 2345
+table: |
+  include tables/de-chardefs6.cti
+  word mit 2345
+flags:
+  testmode: forward
+tests:
+- - MIT
+  - t
+
+# mixed-case.yaml:24
+display: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+table: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+flags:
+  testmode: forward
+tests:
+- - MIT
+  - t
+
+# mixed-case.yaml:52
+display: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+table: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+flags:
+  testmode: forward
+tests:
+- - Mit
+  - ⠨t
+
+# mixed-case.yaml:52
+display: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+table: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+flags:
+  testmode: forward
+tests:
+- - MIT
+  - ⠨m⠨i⠨t
+
+# mixed-case.yaml:52
+display: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+table: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+flags:
+  testmode: forward
+tests:
+- - mIt
+  - m⠨it
+
+# mixed-case.yaml:52
+display: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+table: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ 46
+  capsletter 46
+flags:
+  testmode: forward
+tests:
+- - miT
+  - mi⠨t
+
+# mixed-case.yaml:69
+display: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ ef
+  capsletter ef
+  noback pass2 @ef ?
+table: |
+  include tables/de-chardefs6.cti
+  always mit 2345
+  sign $ ef
+  capsletter ef
+  noback pass2 @ef ?
+flags:
+  testmode: forward
+tests:
+- - MIT
+  - mit
+
+# mixed-case.yaml:84
+display: |
+  include tables/de-chardefs6.cti
+  word mit 2345
+  swapcc toLowercase ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz
+  noback correct %toLowercase %toLowercase
+table: |
+  include tables/de-chardefs6.cti
+  word mit 2345
+  swapcc toLowercase ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz
+  noback correct %toLowercase %toLowercase
+flags:
+  testmode: forward
+tests:
+- - MIT
+  - t

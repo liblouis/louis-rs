@@ -1,5 +1,27 @@
 # Deliberate differences from liblouis
 
+## C liblouis compatibility policy
+
+This fork targets C liblouis table compatibility. The upstream policy
+below describes the unmodified base, not every behavior of this fork. Local
+overrides include negated attributes, ordered user attributes, display mappings,
+base definitions, runtime numeric and nocont state, backward context captures,
+word emphasis and multipass selection. See [the patch record](../COMPATIBILITY_PATCHES.md).
+Backward capsletter also consumes cells shared with a script letter, as C does.
+The local loader additionally accepts cursor-based `_N` programs beyond the
+upstream regexp subset, file-local nested macros, grouping delimiters in
+correct rules, UTF-16 escapes in multipass strings and Latin-1 hyphenation
+dictionaries. Metadata selection ranks candidates instead of rejecting an
+ambiguous exact intersection; it includes locale aliases and Unicode-range
+defaults. These are tested compatibility extensions, not complete C API parity.
+The public API keeps Unicode braille by default; `with_table_braille_encoding`
+selects the C table's character encoding. The YAML harness selects that encoding
+when no separate display table is supplied.
+
+The `no_translate` compatibility cases cover ASCII input. C rejects unsupported
+characters in this typeform; the current infallible Rust API does not reproduce
+that error contract. Complete C API compatibility is not claimed.
+
 louis-rs aims to be as compatible with [liblouis](https://liblouis.io/) as makes
 sense: same tables, same YAML tests, same output. This document collects the
 places where it deliberately does something else, and why.
@@ -178,6 +200,13 @@ the line. If a table needs it, it can be supported by spelling it out as alterna
 (`!"abc"` is `[^a].. | a[^b]. | ab[^c]`), see the ADR.
 
 ## A negated test in a `context` rule takes one character backward too
+
+**Local compatibility override:** this difference is removed for backward attribute
+and named-class tests. The local implementation follows C's matching-prefix
+consumption and leaves the mismatching cell for normal translation, including
+at EOF. Unindexed backward contexts run once after replacement in definition
+order. The discussion below records the upstream 0.4.2 behavior; it is not the
+behavior of this patched source. Other deliberate differences remain open.
 
 liblouis's manual says of `!` in a test: "`!$d` is true only if the character is NOT a
 digit", a test on one character, as `[^0-9]` in a regular expression. louis-rs does

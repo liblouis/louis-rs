@@ -425,7 +425,7 @@ impl PunctuationConstrainer {
             // postpunc: the mirror image, scanning backward from just before this
             // position.
             if pos == n - 1 || !self.letter_chars.contains(&chars[pos + 1]) {
-                for k in (0..pos).rev() {
+                for k in (0..=pos).rev() {
                     if self.letter_or_digit_chars.contains(&chars[k]) {
                         constraints[pos].insert(Constraint::PostpuncOk);
                         break;
@@ -435,37 +435,6 @@ impl PunctuationConstrainer {
                     }
                 }
             }
-        }
-        constraints
-    }
-}
-
-/// Marks every word, delimited by whitespace, that contains one of the `nocont`
-/// strings, mirroring liblouis's `doNocont`: such a word is translated
-/// uncontracted (forward translation only).
-#[derive(Debug, Clone)]
-pub struct NoContConstrainer {
-    strings: Vec<String>,
-    space_chars: HashSet<char>,
-}
-
-impl NoContConstrainer {
-    fn compute(&self, input: &str) -> Vec<Constraints> {
-        let chars: Vec<char> = input.chars().collect();
-        let mut constraints = vec![Constraints::empty(); chars.len()];
-        let mut start = 0;
-        while start < chars.len() {
-            let end = (start..chars.len())
-                .find(|&i| self.space_chars.contains(&chars[i]))
-                .unwrap_or(chars.len());
-            // case-insensitive, like every rule's characters in liblouis
-            let word = String::from_iter(&chars[start..end]).to_lowercase();
-            if self.strings.iter().any(|s| word.contains(s.as_str())) {
-                for c in &mut constraints[start..end] {
-                    c.insert(Constraint::Uncontracted);
-                }
-            }
-            start = end + 1;
         }
         constraints
     }
@@ -720,7 +689,7 @@ fn longest_match_at(chars: &[char], pos: usize, patterns: &HashSet<String>) -> O
 }
 
 /// Detects `letsign`/`nocontractsign`/`nonumsign` indicator dots in backward
-/// (braille -> text) input and sets [`Constraint::NoContract`] on the run of letter
+/// (braille to text) input and sets [`Constraint::NoContract`] on the run of letter
 /// cells that follows, so the word-family rules cannot claim cells the indicator has
 /// declared to be plain letters.
 ///
@@ -964,9 +933,6 @@ pub enum Constrainer {
     /// Detects whitespace runs that a digit or a letter follows and sets
     /// [`Constraint::SpaceBeforeDigit`]/[`Constraint::SpaceBeforeLetter`].
     Join(JoinConstrainer),
-    /// Detects words containing a `nocont` string and sets
-    /// [`Constraint::Uncontracted`].
-    NoCont(NoContConstrainer),
     /// Detects runs of capitals and sets [`Constraint::Uncontracted`].
     CapsNoCont(CapsNoContConstrainer),
     /// Detects words that a `repword`/`rependword` separator repeats and sets
@@ -996,7 +962,6 @@ impl Constrainer {
             Constrainer::Type(c) => c.compute(input, spans),
             Constrainer::Punctuation(c) => c.compute(input),
             Constrainer::Join(c) => c.compute(input),
-            Constrainer::NoCont(c) => c.compute(input),
             Constrainer::CapsNoCont(c) => c.compute(input),
             Constrainer::Repword(c) => c.compute(input),
             Constrainer::NoContractions(c) => c.compute(input, options),
@@ -1190,34 +1155,6 @@ impl PunctuationConstrainerBuilder {
         } else {
             None
         }
-    }
-}
-
-/// A builder for [`Constrainer::NoCont`].
-#[derive(Debug, Default)]
-pub struct NoContConstrainerBuilder {
-    strings: Vec<String>,
-    space_chars: HashSet<char>,
-}
-
-impl NoContConstrainerBuilder {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn nocont(&mut self, s: &str) {
-        self.strings.push(s.to_lowercase());
-    }
-
-    pub fn space_characters(&mut self, chars: HashSet<char>) {
-        self.space_chars = chars;
-    }
-
-    pub fn build(self) -> Option<NoContConstrainer> {
-        (!self.strings.is_empty()).then_some(NoContConstrainer {
-            strings: self.strings,
-            space_chars: self.space_chars,
-        })
     }
 }
 
@@ -1593,26 +1530,6 @@ mod tests {
         // the run of capitals "BC" starts at 1, the emphasis at 4
         assert_eq!(starts, vec![false, true, false, false, true, false]);
         assert_eq!(capitals, vec![false, true, true, false, false, false]);
-    }
-
-    #[test]
-    fn nocont_marks_the_whole_word() {
-        let mut builder = NoContConstrainerBuilder::new();
-        builder.nocont("c@");
-        builder.space_characters(HashSet::from([' ']));
-        let c = Constrainers::new(vec![Constrainer::NoCont(builder.build().unwrap())]).precompute(
-            "ab C@D e",
-            &[],
-            &TranslationOptions::default(),
-        );
-        let marked: Vec<bool> =
-            c.0.iter()
-                .map(|f| f.contains(Constraint::Uncontracted))
-                .collect();
-        assert_eq!(
-            marked,
-            vec![false, false, false, true, true, true, false, false]
-        );
     }
 
     #[test]

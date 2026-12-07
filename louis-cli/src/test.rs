@@ -1,6 +1,9 @@
 //! A test runner for tests defined in [liblouis](https://liblouis.io) YAML test files
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use rayon::prelude::*;
 
@@ -26,8 +29,6 @@ pub enum TestError {
     NotIndexable(String),
     #[error("No table matches the query {0}")]
     NoTableForQuery(String),
-    #[error("The query {0} matches more than one table: {1:?}")]
-    AmbiguousTableQuery(String, Vec<PathBuf>),
 }
 
 impl From<Vec<TableError>> for TestError {
@@ -166,6 +167,7 @@ pub struct TestMatrix<'a> {
     mode: &'a TestMode,
     /// The tests used for the translation tests
     tests: &'a Vec<Test>,
+    base_dir: Option<&'a Path>,
 }
 
 impl<'a> TestMatrix<'a> {
@@ -180,11 +182,25 @@ impl<'a> TestMatrix<'a> {
             tables,
             mode,
             tests,
+            base_dir: None,
         }
     }
 
+    pub fn with_base_dir(mut self, directory: Option<&'a Path>) -> Self {
+        self.base_dir = directory;
+        self
+    }
+
+    fn search_path(&self) -> SearchPath {
+        let mut path = SearchPath::new_or("LOUIS_TABLE_PATH", ".");
+        if let Some(directory) = self.base_dir {
+            path.prepend(directory.to_path_buf());
+        }
+        path
+    }
+
     fn display_table(&self, direction: Direction) -> Result<DisplayTable, TestError> {
-        let search_path = SearchPath::new_or("LOUIS_TABLE_PATH", ".");
+        let search_path = self.search_path();
         let display_rules = match self.display {
             Some(Display::Simple(path)) => parser::table_expanded_in(path.as_path(), &search_path)?,
             Some(Display::Inline(text)) => {
@@ -208,7 +224,7 @@ impl<'a> TestMatrix<'a> {
         table: &Table,
         direction: Direction,
     ) -> Result<TranslationPipeline, TestError> {
-        let search_path = SearchPath::new_or("LOUIS_TABLE_PATH", ".");
+        let search_path = self.search_path();
         let rules = match table {
             Table::Simple(path) => parser::table_expanded_in(path.as_path(), &search_path)?,
             Table::List(paths) => {
@@ -230,20 +246,18 @@ impl<'a> TestMatrix<'a> {
                     index.find(&query).into_iter().map(PathBuf::from).collect();
                 match matches.as_slice() {
                     [] => return Err(TestError::NoTableForQuery(query.to_string())),
-                    [path] => parser::table_expanded_in(path, &search_path)?,
-                    several => {
-                        return Err(TestError::AmbiguousTableQuery(
-                            query.to_string(),
-                            several.to_vec(),
-                        ));
-                    }
+                    [path, ..] => parser::table_expanded_in(path, &search_path)?,
                 }
             }
         };
         // the display table is a pipeline stage on the braille side, so the pipeline
         // applies it in the right place for `direction` and it composes into the positions
-        Ok(TranslationPipeline::compile(&rules, direction)?
-            .with_display(self.display_table(direction)?))
+        let pipeline = TranslationPipeline::compile(&rules, direction)?;
+        Ok(if self.display.is_some() {
+            pipeline.with_display(self.display_table(direction)?)
+        } else {
+            pipeline.with_table_display()
+        })
     }
 
     pub fn check(&self) -> Result<Vec<TestResult>, TestError> {
@@ -419,7 +433,8 @@ impl Test {
         {
             options = options.with_cursor_position(cursor);
         }
-        let (translated, positions, emphasis) = table.translate_with_options(&self.input, &options);
+        let (translated, positions, emphasis, cursor) =
+            table.translate_with_cursor(&self.input, &options, !self.output_pos.is_empty());
         let matched = translated == self.expected;
         if matched {
             if self.xfail.is_failure(direction) {
@@ -428,7 +443,7 @@ impl Test {
                     direction,
                 }
             } else {
-                match self.position_mismatch(&positions, direction) {
+                match self.position_mismatch(&positions, direction, cursor) {
                     Some(mismatch) => TestResult::Failure(FailureReason::Position(mismatch)),
                     None => match self.emphasis_mismatch(emphasis.unwrap_or_default(), direction) {
                         Some(failure) => TestResult::Failure(failure),
@@ -469,6 +484,7 @@ impl Test {
         &self,
         positions: &PositionMap,
         direction: Direction,
+        actual_cursor: Option<usize>,
     ) -> Option<PositionMismatch> {
         let mut diffs = Vec::new();
         if !self.input_pos.is_empty() && self.input_pos != positions.input_positions() {
@@ -484,7 +500,7 @@ impl Test {
             });
         }
         if let Some(CursorPosition::Tuple(cursor, expected)) = self.cursor_pos {
-            let actual = positions.cursor(cursor);
+            let actual = actual_cursor.unwrap_or_else(|| positions.cursor(cursor));
             if actual != expected {
                 diffs.push(PositionDiff::Cursor { expected, actual });
             }
@@ -529,8 +545,8 @@ impl Test {
     /// Create a reversed copy of the test by swapping input and expected values.
     ///
     /// This is useful for creating bidirectional test cases where you want to test
-    /// both the forward translation (input → expected) and the reverse translation
-    /// (expected → input).
+    /// both the forward translation (input to expected) and the reverse translation
+    /// (expected to input).
     ///
     /// # Returns
     ///

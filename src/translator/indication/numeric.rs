@@ -5,7 +5,10 @@
 //! - Emits the numsign translation at the first digit of a numeric run.
 //! - Emits the non-numsign translation at the first non-numeric terminating character.
 
-use crate::{parser::AnchoredRule, translator::ResolvedTranslation};
+use crate::{
+    parser::{AnchoredRule, Rule},
+    translator::ResolvedTranslation,
+};
 
 use std::collections::HashSet;
 
@@ -16,6 +19,7 @@ pub struct IndicatorBuilder(Indicator);
 impl IndicatorBuilder {
     pub fn new() -> Self {
         IndicatorBuilder(Indicator {
+            uses_numeric_mode: false,
             numeric_chars: HashSet::default(),
             extra_numeric_chars: HashSet::default(),
             starting_numeric_chars: HashSet::default(),
@@ -47,12 +51,14 @@ impl IndicatorBuilder {
     }
 
     pub fn numericnocontchars(&mut self, s: &str) {
+        self.0.uses_numeric_mode = true;
         self.0.terminating_chars = HashSet::from_iter(s.chars());
     }
 
     /// Within a number these keep it going, and a run of them followed by a digit
     /// starts one, so the numsign goes before them (liblouis's `checkNumericMode`).
     pub fn numericmodechars(&mut self, s: &str) {
+        self.0.uses_numeric_mode = true;
         self.0.extra_numeric_chars.extend(s.chars());
         self.0.starting_numeric_chars.extend(s.chars());
     }
@@ -60,6 +66,7 @@ impl IndicatorBuilder {
     /// Within a number these keep it going, but unlike `numericmodechars` they don't
     /// start one.
     pub fn midendnumericmodechars(&mut self, s: &str) {
+        self.0.uses_numeric_mode = true;
         self.0.extra_numeric_chars.extend(s.chars());
     }
 
@@ -70,6 +77,7 @@ impl IndicatorBuilder {
 
 #[derive(Debug, Clone)]
 pub struct Indicator {
+    uses_numeric_mode: bool,
     /// Characters that trigger entry into a numeric run (digits)
     numeric_chars: HashSet<char>,
     /// Characters that extend a numeric run without being digits themselves
@@ -90,6 +98,45 @@ pub struct Indicator {
 }
 
 impl Indicator {
+    /// Numeric state follows positions actually visited by translation. A
+    /// context can consume a separator without ending the active number.
+    pub fn at(
+        &self,
+        chars: &[char],
+        pos: usize,
+        active: &mut bool,
+        previous: Option<&Rule>,
+        current: Option<&Rule>,
+    ) -> Option<ResolvedTranslation> {
+        let c = *chars.get(pos)?;
+        let numeric = self.numeric_chars.contains(&c);
+        if !self.uses_numeric_mode {
+            let before_digit = pos > 0 && self.numeric_chars.contains(&chars[pos - 1]);
+            let follows_midnum =
+                matches!(previous, Some(Rule::Midnum { .. } | Rule::Decpoint { .. }));
+            let decimal_start = matches!(current, Some(Rule::Decpoint { .. })) && !before_digit;
+            return (decimal_start || numeric && !before_digit && !follows_midnum)
+                .then(|| self.start_translation.clone())
+                .flatten();
+        }
+        if !*active {
+            let starts = self.starting_numeric_chars.contains(&c)
+                && chars[pos..]
+                    .iter()
+                    .find(|c| !self.starting_numeric_chars.contains(c))
+                    .is_some_and(|c| self.numeric_chars.contains(c));
+            if numeric || starts {
+                *active = true;
+                return self.start_translation.clone();
+            }
+        } else if !numeric && !self.extra_numeric_chars.contains(&c) {
+            *active = false;
+            if self.terminating_chars.contains(&c) {
+                return self.end_translation.clone();
+            }
+        }
+        None
+    }
     /// Returns sparse `(position, translation)` pairs.
     pub fn precompute(&self, input: &str) -> Vec<(usize, ResolvedTranslation)> {
         let chars: Vec<char> = input.chars().collect();

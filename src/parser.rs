@@ -143,6 +143,8 @@ type WithMatches = HashSet<WithMatch>;
 /// An error that occurred during parsing of a [liblouis](https://liblouis.io) braille table
 #[derive(thiserror::Error, Debug, PartialEq)]
 pub enum ParseError {
+    #[error("{0}")]
+    Macro(String),
     #[error("expected {expected:?}, got {found:?}")]
     TokenExpected {
         expected: String,
@@ -343,6 +345,9 @@ pub enum Opcode {
 /// character(s) and the corresponding braille dots ([`BrailleChars`]).
 #[derive(PartialEq, Debug, Clone)]
 pub enum Rule {
+    CheckAttributes {
+        names: Vec<String>,
+    },
     Include {
         file: String,
     },
@@ -837,6 +842,12 @@ fn display_braille_chars_list(dots: &[BrailleChars]) -> String {
 impl std::fmt::Display for Rule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Rule::CheckAttributes { names } => {
+                for name in names {
+                    write!(f, "before {name} ")?;
+                }
+                Ok(())
+            }
             Rule::Undefined { dots } => write!(f, "undefined {}", dots),
             Rule::Space {
                 character, dots, ..
@@ -1191,6 +1202,39 @@ impl Rule {
         name == opcode
     }
 
+    /// The character and cells of a character-definition opcode.
+    pub fn character_definition(&self) -> Option<(char, &BrailleChars)> {
+        match self {
+            Rule::Space {
+                character, dots, ..
+            }
+            | Rule::Punctuation {
+                character, dots, ..
+            }
+            | Rule::Digit {
+                character, dots, ..
+            }
+            | Rule::Litdigit {
+                character, dots, ..
+            }
+            | Rule::Letter {
+                character, dots, ..
+            }
+            | Rule::Uppercase {
+                character, dots, ..
+            }
+            | Rule::Lowercase {
+                character, dots, ..
+            }
+            | Rule::Sign {
+                character, dots, ..
+            }
+            | Rule::Math {
+                character, dots, ..
+            } => Some((*character, dots)),
+            _ => None,
+        }
+    }
     /// How many characters of a pass or `correct` test are spelled out literally rather than
     /// given by a class, see [`Test::literal_count`](multipass::Test::literal_count); 0 for
     /// every other rule.
@@ -1801,9 +1845,24 @@ impl<'a> RuleParser<'a> {
 
     pub fn rule(&mut self) -> Result<Rule, ParseError> {
         let constraints = self.constraints();
-        let classes = self.with_classes().unwrap_or_default().unwrap_or_default();
+        let classes = self.with_classes()?.unwrap_or_default();
         let matches = self.with_matches();
-        let opcode = self.opcode()?;
+        let opcode = match self.opcode() {
+            Ok(opcode) => opcode,
+            Err(ParseError::OpcodeExpected { found: None }) => {
+                return Ok(Rule::CheckAttributes {
+                    names: classes
+                        .iter()
+                        .map(|class| match class {
+                            WithClass::Before { class } | WithClass::After { class } => {
+                                class.clone()
+                            }
+                        })
+                        .collect(),
+                });
+            }
+            Err(error) => return Err(error),
+        };
         let rule = match opcode {
             Opcode::Include => {
                 fail_if_invalid_constraints(Constraints::empty(), constraints, opcode)?;
@@ -2690,6 +2749,10 @@ impl AnchoredRule {
         self.definition_order
     }
 
+    pub(crate) fn set_definition_order(&mut self, order: usize) {
+        self.definition_order = order;
+    }
+
     /// The table the rule comes from, or `None` for table source given in memory
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
@@ -2737,14 +2800,21 @@ pub fn in_definition_order(rules: &[AnchoredRule]) -> Vec<AnchoredRule> {
 }
 
 pub fn table(table: &str, path: Option<PathBuf>) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
-    let (rules, errors): (Vec<_>, Vec<_>) = table
-        .lines()
-        .enumerate()
+    let lines = expand_table_macros(table).map_err(|(line, message)| {
+        vec![TableError::Syntax {
+            path: path.clone(),
+            line,
+            error: SyntaxError(SyntaxErrorKind::Rule(ParseError::Macro(message))),
+        }]
+    })?;
+    let lines = expand_grouping_delimiters(lines);
+    let (rules, errors): (Vec<_>, Vec<_>) = lines
+        .into_iter()
         // drop comments and empty lines
         .filter(|(_, line)| !line.trim().starts_with('#') && !line.trim().is_empty())
         .map(|(line_no, line)| {
             // parse the line
-            RuleParser::new(line)
+            RuleParser::new(&line)
                 .rule()
                 .map(|rule| AnchoredRule::new(rule, path.clone(), line_no + 1))
                 .map_err(|e| TableError::Syntax {
@@ -2761,6 +2831,186 @@ pub fn table(table: &str, path: Option<PathBuf>) -> Result<Vec<AnchoredRule>, Ve
     } else {
         Err(errors)
     }
+}
+
+/// In correct rules, a grouping delimiter tests/writes its single print
+/// character (C pass_groupstart/pass_groupend). Keep grouping declarations
+/// and supply their ordinary character-to-cell definitions as well.
+fn expand_grouping_delimiters(lines: Vec<(usize, String)>) -> Vec<(usize, String)> {
+    let mut groups: HashMap<String, Vec<char>> = HashMap::new();
+    let mut output = Vec::new();
+    let escaped = |character: char| {
+        if character as u32 <= 0xffff {
+            format!("\\x{:04x}", character as u32)
+        } else {
+            format!("\\y{:05x}", character as u32)
+        }
+    };
+    for (number, line) in lines {
+        if line
+            .split_ascii_whitespace()
+            .take(3)
+            .any(|word| word == "grouping")
+            && let Ok(Rule::Grouping {
+                name,
+                chars,
+                left,
+                right,
+            }) = RuleParser::new(&line).rule()
+        {
+            let chars: Vec<_> = chars.chars().collect();
+            let prefix = line
+                .split_ascii_whitespace()
+                .take_while(|word| *word != "grouping")
+                .collect::<Vec<_>>()
+                .join(" ");
+            if chars.len() == 2 {
+                output.push((
+                    number,
+                    format!("{prefix} math {} {}", escaped(chars[0]), left.dot_numbers()),
+                ));
+                output.push((
+                    number,
+                    format!(
+                        "{prefix} math {} {}",
+                        escaped(chars[1]),
+                        right.dot_numbers()
+                    ),
+                ));
+                groups.insert(name, chars);
+            }
+        }
+        if line
+            .split_ascii_whitespace()
+            .take(3)
+            .any(|word| word == "correct")
+        {
+            let mut input = line.chars().peekable();
+            let mut transformed = String::new();
+            let mut quoted = false;
+            while let Some(character) = input.next() {
+                if character == '\\' {
+                    transformed.push(character);
+                    if let Some(next) = input.next() {
+                        transformed.push(next);
+                    }
+                } else if character == '"' {
+                    quoted = !quoted;
+                    transformed.push(character);
+                } else if !quoted && matches!(character, '{' | '}') {
+                    let mut name = String::new();
+                    while input
+                        .peek()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    {
+                        name.push(input.next().unwrap());
+                    }
+                    if let Some(chars) = groups.get(&name) {
+                        transformed.push('"');
+                        transformed.push_str(&escaped(chars[usize::from(character == '}')]));
+                        transformed.push('"');
+                    } else {
+                        transformed.push(character);
+                        transformed.push_str(&name);
+                    }
+                } else {
+                    transformed.push(character);
+                }
+            }
+            output.push((number, transformed));
+        } else {
+            output.push((number, line));
+        }
+    }
+    output
+}
+
+/// Expand file-local macro definitions before interpreting their resulting rules.
+/// Diagnostics retain the invocation's source line, as C's temporary FileInfo does.
+fn expand_table_macros(source: &str) -> Result<Vec<(usize, String)>, (usize, String)> {
+    fn call(
+        line: &str,
+        definitions: &HashMap<String, Vec<String>>,
+        depth: usize,
+        output: &mut Vec<(usize, String)>,
+        number: usize,
+        expansions: &mut usize,
+    ) -> Result<(), (usize, String)> {
+        if depth > 0 {
+            *expansions += 1;
+        }
+        if depth >= 64 || *expansions > 65536 {
+            return Err((number, "macro expansion limit exceeded".into()));
+        }
+        let tokens: Vec<_> = line.split_ascii_whitespace().collect();
+        let Some(body) = tokens.first().and_then(|name| definitions.get(*name)) else {
+            output.push((number - 1, line.into()));
+            return Ok(());
+        };
+        for rule in body {
+            let mut expanded = String::new();
+            let mut characters = rule.chars().peekable();
+            while let Some(character) = characters.next() {
+                if character == '$' {
+                    if let Some(next) = characters.next() {
+                        if let Some(argument) = next.to_digit(10).filter(|_| next.is_ascii_digit())
+                        {
+                            let value = tokens.get(argument as usize).ok_or_else(|| {
+                                (number, format!("missing macro argument {argument}"))
+                            })?;
+                            expanded.push_str(value);
+                        } else {
+                            expanded.push(next);
+                        }
+                    }
+                } else {
+                    expanded.push(character);
+                }
+            }
+            call(
+                &expanded,
+                definitions,
+                depth + 1,
+                output,
+                number,
+                expansions,
+            )?;
+        }
+        Ok(())
+    }
+    let mut definitions = HashMap::new();
+    let mut current: Option<(String, Vec<String>, usize)> = None;
+    let mut output = Vec::new();
+    let mut expansions = 0;
+    for (line, text) in source.lines().enumerate() {
+        let number = line + 1;
+        let tokens: Vec<_> = text.split_ascii_whitespace().collect();
+        if let Some((_, body, _)) = &mut current {
+            if tokens.first() == Some(&"eom") {
+                let (name, body, _) = current.take().unwrap();
+                definitions.insert(name, body);
+            } else {
+                body.push(text.into());
+            }
+        } else if tokens.first() == Some(&"macro") {
+            let name = tokens
+                .get(1)
+                .ok_or_else(|| (number, "missing macro name".into()))?;
+            if !name.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return Err((number, "invalid macro name".into()));
+            }
+            if *name != "uplow" && RuleParser::new(name).opcode().is_ok() {
+                return Err((number, "macro name is already an opcode".into()));
+            }
+            current = Some(((*name).into(), Vec::new(), number));
+        } else {
+            call(text, &definitions, 0, &mut output, number, &mut expansions)?;
+        }
+    }
+    if let Some((_, _, line)) = current {
+        return Err((line, "macro must end with eom".into()));
+    }
+    Ok(output)
 }
 
 pub fn table_file(path: &Path) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
@@ -2833,13 +3083,13 @@ fn expand_include(
                 let resolved = search_path
                     .find_file(path)
                     .ok_or(vec![TableError::HyphenationNotFound(path.into())])?;
-                let source = read_to_string(&resolved).map_err(|error| {
+                let source = std::fs::read(&resolved).map_err(|error| {
                     vec![TableError::HyphenationNotReadable {
                         path: resolved.clone(),
                         error,
                     }]
                 })?;
-                let table = HyphenationTable::parse(&source).map_err(|error| {
+                let table = HyphenationTable::parse_bytes(&source).map_err(|error| {
                     vec![TableError::HyphenationSyntax {
                         path: resolved,
                         error: SyntaxError(SyntaxErrorKind::Hyphenation(error)),
@@ -2916,6 +3166,24 @@ mod tests {
 
     use super::*;
     use enumset::enum_set;
+
+    #[test]
+    fn table_macros_can_call_other_macros_and_keep_error_lines() {
+        let escaped = table("macro money\nsign $$ 1\neom\nmoney\n", None).unwrap();
+        assert!(matches!(escaped[0].rule, Rule::Sign { character: '$', .. }));
+        let rules = table(
+            "macro inner\nletter $1 $2\neom\nmacro outer\ninner $1 $2\neom\nouter a 1\n",
+            None,
+        )
+        .unwrap();
+        assert_eq!(rules.len(), 1);
+        assert!(matches!(rules[0].rule, Rule::Letter { character: 'a', .. }));
+        assert_eq!(rules[0].line, 7);
+        assert!(table("macro recursive\nrecursive\neom\nrecursive\n", None).is_err());
+        assert!(table("macro missingend\nletter a 1\n", None).is_err());
+        assert!(table("macro letter\nletter a 1\neom\n", None).is_err());
+        assert!(table("macro invalid_name\neom\n", None).is_err());
+    }
 
     #[test]
     fn nocross() {

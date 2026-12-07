@@ -47,14 +47,38 @@ impl From<&str> for CharacterClass {
 
 /// A mapping between a character class and the associated set of characters
 #[derive(Debug, Default, Clone)]
-pub struct CharacterClasses(HashMap<CharacterClass, HashSet<char>>);
+pub struct CharacterClasses(HashMap<CharacterClass, HashSet<char>>, Vec<CharacterClass>);
 
 impl CharacterClasses {
     #[cfg(test)]
     pub fn new(mappings: &[(CharacterClass, &[char])]) -> Self {
-        Self(HashMap::from_iter(mappings.iter().cloned().map(
-            |(class, chars)| (class, HashSet::from_iter(chars.iter().cloned())),
-        )))
+        Self(
+            HashMap::from_iter(
+                mappings
+                    .iter()
+                    .cloned()
+                    .map(|(class, chars)| (class, HashSet::from_iter(chars.iter().cloned()))),
+            ),
+            Vec::new(),
+        )
+    }
+
+    /// C assigns user attribute bits once, in first declaration order.
+    pub fn declare_user_class(&mut self, class: &CharacterClass) {
+        // Numbered attributes 0..7 have a separate bit allocation in C;
+        // they do not consume the named attributes addressed by w..z.
+        if matches!(class, CharacterClass::UserDefined(name) if !(name.len() == 1 && name.as_bytes()[0].is_ascii_digit()))
+            && !self.1.contains(class)
+        {
+            self.1.push(class.clone());
+        }
+        self.define(class.clone());
+    }
+
+    pub fn by_order(&self, order: u8) -> Option<HashSet<char>> {
+        self.1
+            .get(usize::from(order.checked_sub(1)?))
+            .and_then(|class| self.get(class))
     }
 
     pub fn insert(&mut self, class: CharacterClass, c: char) -> bool {

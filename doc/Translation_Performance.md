@@ -285,7 +285,7 @@ Backward translation feeds the VM dot patterns, so it never touches the ASCII bi
 always takes the fallback. Standing alone that is not a win: binary search does *not*
 beat hashing here, and the extra `cp < 128` branch costs 4%. It only turns into a gain
 once the prefilter is present, because the prefilter is itself worth far more to backward
-translation than to forward (13.0 ms → 4.2 ms), and what survives it is a different, much
+translation than to forward (13.0 ms to 4.2 ms), and what survives it is a different, much
 smaller mix of match attempts.
 
 So the bitmap is a forward-translation optimisation that the other two regimes tolerate.
@@ -505,8 +505,8 @@ Do not re-attempt these without a reason to think something has changed.
   `find_translations_from_node`. The experiment was an upper bound — store no origin
   in the trie at all, so a candidate clone skips the rule entirely, which saves
   strictly more than any `Arc` or `Cow` could. Doing *less* work measured 2% **slower**
-  (word 188.7 µs → 193.0 µs, sentence 2.127 ms → 2.181 ms, paragraph 13.95 ms →
-  14.19 ms) and unchanged on `check da-dk-g28-dictionary_harness.yaml` (6.63/6.82 s →
+  (word 188.7 µs to 193.0 µs, sentence 2.127 ms to 2.181 ms, paragraph 13.95 ms to
+  14.19 ms) and unchanged on `check da-dk-g28-dictionary_harness.yaml` (6.63/6.82 s to
   6.75/6.68 s). Two workloads on purpose: the criterion bench is regexp-dominated by
   design, the dictionary harness leans on the trie. Neither can see the clone.
 
@@ -593,7 +593,7 @@ caused it.
 | `en-ueb-g2-backward/paragraph` | 13.01 ms | 13.59 ms | 0.96×     |
 | `el/paragraph`                 | 1.373 ms | 1.373 ms | 1.00×     |
 
-Table-compile cost is `en-ueb-g2` 19.3 → 20.4 ms (+6%) for building the sorted
+Table-compile cost is `en-ueb-g2` 19.3 to 20.4 ms (+6%) for building the sorted
 fallbacks; `de-g2` and `zh-tw` are within noise. Paid once per table load.
 
 Correctness unchanged: the full YAML summary — 2 224 727 assertions across 70 files,
@@ -615,7 +615,7 @@ Backward gains most because it starts from the worst case: `context` rules, whic
 neither implementation prefilters at all.
 
 The cost is at table-compile time, where the first-character sets get built:
-`en-ueb-g2` 18.9 → 22.1 ms (+17%), `de-g2` +3%, `zh-tw` −1%. Paid once per table
+`en-ueb-g2` 18.9 to 22.1 ms (+17%), `de-g2` +3%, `zh-tw` −1%. Paid once per table
 load.
 
 Correctness is unchanged. The full YAML summary — 2 224 727 assertions across 70

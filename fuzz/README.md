@@ -8,7 +8,7 @@ This directory contains three [cargo-fuzz](https://github.com/rust-fuzz/cargo-fu
 
 Feeds arbitrary bytes as table source to `Translator::from_table_source`, then runs a fixed set of text samples through any valid translator that results — in both forward and backward directions. The rationale of running translation after the table was successfully parsed is to catch any bugs in the resulting runtime that would only emerge when actually using it for translation.
 
-This target exercises the **full pipeline**: parser → rule compiler → translator runtime.
+This target exercises the **full pipeline**: the parser, rule compiler and translator runtime.
 
 ### `parse`
 

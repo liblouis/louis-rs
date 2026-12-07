@@ -1,5 +1,10 @@
 # louis-rs vs. liblouis
 
+This document retains the upstream baseline. Measurements and compatibility
+overrides for this fork are recorded separately in
+[COMPATIBILITY_PATCHES.md](../COMPATIBILITY_PATCHES.md); the counts below do not describe
+the patched source.
+
 louis-rs is a from-scratch Rust reimplementation of [liblouis](https://liblouis.io/),
 not a port: the data structures and algorithms are different, the tables and the test
 suite are the same. It translates in both directions with every table liblouis ships.

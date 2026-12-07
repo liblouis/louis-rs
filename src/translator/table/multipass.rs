@@ -1,15 +1,17 @@
-use std::collections::HashSet;
-
-use crate::translator::context_pattern::{ContextPatterns, ContextPatternsBuilder, split_copied};
+use crate::translator::context_pattern::{
+    ContextPatterns, ContextPatternsBuilder, split_backward_copy, split_copied,
+    split_identity_capture,
+};
 use crate::translator::effect::Environment;
 use crate::translator::table::TableContext;
-use crate::translator::translation::{TranslationSubset, TranslationTarget};
+use crate::translator::translation::TranslationTarget;
 use crate::translator::{CharacterDefinition, ResolvedTranslation};
 use crate::{
     Direction,
     parser::{AnchoredRule, Rule, in_definition_order},
     translator::{CompileError, TranslationStage},
 };
+use std::cmp::Reverse;
 
 #[derive(Debug)]
 pub struct MultipassTable {
@@ -81,16 +83,16 @@ impl MultipassTable {
     /// `preceding` is the text before the cursor, reversed
     fn translation_candidates(
         &self,
+        source: &str,
         input: &str,
         preceding: &str,
         env: &Environment,
-        at_start: bool,
     ) -> Vec<ResolvedTranslation> {
-        self.patterns.find(
+        self.patterns.find_in(
+            source,
             input,
             preceding,
             env,
-            at_start,
             &CharacterDefinition::default(),
         )
     }
@@ -100,34 +102,51 @@ impl MultipassTable {
         let mut env = Environment::new();
         let mut chars = input.chars();
         let reversed: String = input.chars().rev().collect();
-        let mut seen: HashSet<TranslationSubset> = HashSet::default();
+        let mut rule_fired_here = false;
 
         loop {
             // query the patterns for the translations that match at the cursor
-            let at_start = chars.as_str().len() == input.len();
             let preceding = &reversed[chars.as_str().len()..];
-            let candidates = self.translation_candidates(chars.as_str(), preceding, &env, at_start);
+            let candidates = if rule_fired_here {
+                Vec::new()
+            } else {
+                self.translation_candidates(input, chars.as_str(), preceding, &env)
+            };
 
             // use the longest translation
-            let candidate = candidates
-                .iter()
-                // drop translation candidates that we have applied already at this position in the
-                // input
-                .filter(|&t| !seen.contains(&TranslationSubset::from(t)))
-                .cloned()
-                .max_by_key(|translation| translation.rank(self.direction));
+            let candidate = candidates.iter().cloned().max_by_key(|translation| {
+                let literal = match translation.rule() {
+                    Some(
+                        Rule::Correct { test, .. }
+                        | Rule::Pass2 { test, .. }
+                        | Rule::Pass3 { test, .. }
+                        | Rule::Pass4 { test, .. },
+                    ) => test.leading_literal_len(),
+                    _ => 0,
+                };
+                (literal, Reverse(translation.definition_order()))
+            });
             if let Some(t) = candidate {
                 if t.length() == 0 {
-                    // if there is a zero-length translation candiate we run the risk of an infinite
-                    // loop, so remember the current translation so we only apply it once
-                    seen.insert(TranslationSubset::from(&t));
+                    // Like liblouis's posIncremented: no other pass rule
+                    // may run until the position advances, even if this
+                    // action changed the variables another rule tests.
+                    rule_fired_here = true;
                 } else {
-                    seen.clear();
+                    rule_fired_here = false;
                     // move the iterator forward by the number of characters in the translation
                     chars.nth(t.length() - 1);
                 }
                 // there is a matching translation rule
-                translations.extend(split_copied(t.clone(), &CharacterDefinition::default()));
+                let steps: Vec<_> = split_copied(t.clone(), &CharacterDefinition::default())
+                    .into_iter()
+                    .flat_map(split_identity_capture)
+                    .collect();
+                if self.direction == Direction::Backward {
+                    translations.extend(steps.into_iter().flat_map(split_backward_copy));
+                } else {
+                    translations.extend(steps);
+                }
 
                 // update the environment if needed
                 if !t.effects().is_empty() {
@@ -137,7 +156,7 @@ impl MultipassTable {
                 }
             } else if let Some(next_char) = chars.next() {
                 // no translation rule found, just pass the character through
-                seen.clear();
+                rule_fired_here = false;
                 let translation = ResolvedTranslation::new(
                     &next_char.to_string(),
                     &next_char.to_string(),

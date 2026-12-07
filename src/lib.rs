@@ -246,6 +246,13 @@ impl Translator {
         Self(self.0.with_display(encoding.compile(direction)))
     }
 
+    /// Use the translation tables' own display mappings, including single-cell
+    /// character definitions. This corresponds to C liblouis without dotsIO
+    /// and without a separate display table. The default remains Unicode dots.
+    pub fn with_table_braille_encoding(self) -> Self {
+        Self(self.0.with_table_display())
+    }
+
     /// The emphasis classes the tables declare with `emphclass`, such as `italic` or
     /// `bold`, in the order they declare them: the classes an [`EmphasisSpan`] can name.
     pub fn emphasis_classes(&self) -> impl Iterator<Item = &str> {
@@ -282,6 +289,299 @@ impl Translator {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_base_declaration_also_reserves_its_named_attribute_order() {
+        let source = "letter a 1\nbase custom b a\nattribute other a\nnoback context [$w] @6\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("ab"), "⠁⠠");
+    }
+
+    #[test]
+    fn numbered_attributes_do_not_shift_the_named_attribute_order() {
+        let source =
+            "letter a 1\nletter b 12\nattribute 0 b\nattribute first a\nnoback context [$w] @6\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("ab"), "⠠⠃");
+    }
+
+    #[test]
+    fn postpunc_scans_the_current_character_for_its_letter_attribute() {
+        let source = "letter : 6-123\npunctuation : 25\npostpunc : 25\nalways : 4-25\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate(":"), "⠒");
+    }
+
+    #[test]
+    fn numeric_mode_follows_selected_rules_and_consumed_separators() {
+        let source = "space \\s 0\ndigit 1 1\ndigit 2 12\nnumsign 3456\n\
+            punctuation . 256\nalways . 256\ndecpoint . 46\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate(".1.2"), "⠲⠼⠁⠲⠼⠃");
+        let source = "space \\s 0\ndigit 1 1\ndigit 2 12\nnumsign 3456\npunctuation . 256\nnumericmodechars .\n\
+            noback context [\"1\"$s] @1-3456\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("1 2"), "⠼⠁⠼⠃");
+    }
+
+    #[test]
+    fn a_pass_literal_chain_precedes_a_longer_attribute_test() {
+        let source = "letter a 1\nletter b 12\nletter c 14\n\
+            noback pass2 #1=0[@1] @6\nnoback pass2 [$l]@12-14 @5\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("abc"), "⠠⠃⠉");
+    }
+
+    #[test]
+    fn backward_negated_lookbehind_can_leave_replacement_before_the_cursor() {
+        let source = "space \\s 0\nlowercase a 1\nbase uppercase A a\ncapsletter 6\nbegcapsword 69-6\n\
+            nofor pass4 _!$sp[@6@6] @69-6#1=1\n";
+        let translator = Translator::from_table_source(source, Direction::Backward).unwrap();
+        assert_eq!(translator.translate("⠀⠠⠠⠁⠁"), " AA");
+        assert_eq!(translator.translate("⠠⠠⠁⠁"), "AA");
+        assert_eq!(translator.translate("⠁⠠⠠⠁⠁"), "aAA");
+    }
+
+    #[test]
+    fn a_backward_copy_maps_the_input_after_its_literal_prefix() {
+        let source =
+            "letter o 135\nletter b 12\nletter a 1\nletter r 1235\nnofor correct `[$a] \"f\"*\n";
+        let translator = Translator::from_table_source(source, Direction::Backward).unwrap();
+        let result = translator.translate_with_options("⠕⠕⠃⠁⠗", &TranslationOptions::default());
+        assert_eq!(result.output(), "foobar");
+        assert_eq!(result.output_positions(), &[1, 2, 3, 4, 5]);
+        assert_eq!(result.input_positions(), &[0, 0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_base_link_does_not_add_uppercase_to_an_explicit_letter_definition() {
+        let source =
+            "lowercase a 1\nletter A 2\nbase uppercase A a\ncapsletter 6\nnoback context [$U] @3\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("A"), "⠂");
+    }
+
+    #[test]
+    fn undefined_reorders_later_backward_definitions_without_producing_text() {
+        for (source, expected) in [
+            ("space \\x007f 0\nspace \\s 0\n", "\u{7f}"),
+            ("space \\x007f 0\nundefined 0\nspace \\s 0\n", " "),
+            (
+                "space \\x007f 0\nundefined 0\nspace \\s 0\nspace \\t 0\n",
+                " ",
+            ),
+            ("space \\x007f 0\nspace \\s 0\nundefined 0\n", "\u{7f}"),
+        ] {
+            let translator = Translator::from_table_source(source, Direction::Backward).unwrap();
+            assert_eq!(translator.translate("⠀"), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn grouping_definitions_preserve_direction_prefixes() {
+        for prefix in ["", "noback", "nofor"] {
+            let source = format!("{prefix} grouping parens () 1,2\n");
+            let forward = Translator::from_table_source(&source, Direction::Forward).unwrap();
+            let backward = Translator::from_table_source(&source, Direction::Backward).unwrap();
+            assert_eq!(
+                forward.translate("()"),
+                if prefix == "nofor" {
+                    "⠄⡳⠭⠴⠴⠆⠦⠄⠄⡳⠭⠴⠴⠆⠔⠄"
+                } else {
+                    "⠁⠂"
+                }
+            );
+            assert_eq!(
+                backward.translate("⠁⠂"),
+                if prefix == "noback" { "\\1/\\2/" } else { "()" }
+            );
+        }
+    }
+
+    #[test]
+    fn nocont_runs_only_when_its_trigger_survives_rule_selection() {
+        let source = "space \\s 0\nletter a 1\nletter b 12\nletter e 15\nletter x 1346\n\
+            nocross always ab 6\nbegword ex 5\nnocont x\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("exa abx xab"), "⠐⠁⠀⠁⠃⠭⠀⠭⠁⠃");
+    }
+
+    #[test]
+    fn no_translate_uses_the_first_single_cell_definition_without_comp6() {
+        let source = "space \\s 0\nletter a 1-1\nletter a 1\nletter a 2\nletter b 12\nletter c 14\ncomp6 a 2\nalways abc 123456\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        let emphasis = [EmphasisSpan::new(EmphasisSpan::NO_TRANSLATE, 4..7)]
+            .into_iter()
+            .collect();
+        let options = TranslationOptions::default().with_emphasis(emphasis);
+        let result = translator.translate_with_options("abc abc abc", &options);
+        assert_eq!(result.output(), "⠿⠀⠁⠃⠉⠀⠿");
+    }
+
+    #[test]
+    fn a_number_terminator_beats_its_letter_definition_after_a_number() {
+        let source = "lowercase f 124\nlowercase h 125\nlowercase ' 6\nlitdigit 8 125\nnumsign 3456\nnonumsign 6\n";
+        let translator = Translator::from_table_source(source, Direction::Backward).unwrap();
+        assert_eq!(translator.translate("⠼⠓⠠⠋"), "8f");
+        assert_eq!(translator.translate("⠓⠠⠋"), "h'f");
+    }
+
+    #[test]
+    fn zero_width_context_repeats_capitals_before_the_same_character() {
+        let source =
+            "lowercase a 1\nbase uppercase A a\ncapsletter 46\nnoback context `[]$U~ @ad\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("A"), "⠨⠀⠨⠁");
+        let translator = Translator::from_table_source(
+            &format!("{source}noback pass2 @46-ad-46 @45\n"),
+            Direction::Forward,
+        )
+        .unwrap();
+        assert_eq!(translator.translate("A"), "⠘⠁");
+    }
+
+    #[test]
+    fn backward_context_copy_translates_cells_without_applying_contractions() {
+        let source =
+            "letter a 1\nletter b 12\nletter c 14\nnofor context [@1-12] *\nword abc 1-12\n";
+        let translator = Translator::from_table_source(source, Direction::Backward).unwrap();
+        assert_eq!(translator.translate("⠁⠃"), "ab");
+    }
+
+    #[test]
+    fn table_encoding_uses_single_cell_definitions_and_first_display_rules() {
+        let source = "noback display x 1\nletter a 1\nletter b 12\nletter c 1-12\n";
+        let forward = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(forward.translate("abc"), "⠁⠃⠁⠃");
+        let forward = forward.with_table_braille_encoding();
+        let result = forward.translate_with_options("abc", &TranslationOptions::default());
+        assert_eq!(result.output(), "xbxb");
+        assert_eq!(result.output_positions(), &[0, 1, 2]);
+        assert_eq!(result.input_positions(), &[0, 1, 2, 2]);
+        let backward = Translator::from_table_source(source, Direction::Backward)
+            .unwrap()
+            .with_table_braille_encoding();
+        assert_eq!(backward.translate("xb"), "c");
+    }
+
+    #[test]
+    fn ordered_attributes_keep_first_declaration_order_in_both_directions() {
+        let source = "letter a 1\nletter b 12\nletter c 14\nletter d 145\n\
+            attribute first a\nattribute second b\nattribute first c\nattribute third c\nattribute fourth d\n\
+            noback context [$w] @6\nnoback context [$x] @5\nnoback context [$y] @4\nnoback context [$z] @3\n\
+            nofor context [$w] \"w\"\nnofor context [$x] \"x\"\nnofor context [$y] \"y\"\nnofor context [$z] \"z\"\n";
+        let forward = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(forward.translate("abcd"), "⠠⠐⠠⠄");
+        // Unindexed contexts run after the ordinary first cell. `c` belongs
+        // to first and third: the earlier matching rule wins.
+        let backward = Translator::from_table_source(source, Direction::Backward).unwrap();
+        assert_eq!(backward.translate("⠁⠃⠉⠙"), "axcz");
+    }
+
+    #[test]
+    fn backward_word_emphasis_includes_its_terminating_space() {
+        let source = "emphclass italic\nbegemphword italic 46-2\nspace \\s 0\nletter a 1\n";
+        let translator = Translator::from_table_source(source, Direction::Backward).unwrap();
+        let translated = translator.translate_with_options("⠨⠂⠁⠀⠁", &TranslationOptions::default());
+        assert_eq!(translated.output(), "a a");
+        let expected: Emphasis = [EmphasisSpan::new("italic", 0..2)].into_iter().collect();
+        assert_eq!(translated.emphasis(), Some(&expected));
+    }
+
+    #[test]
+    fn backward_negated_attributes_keep_c_progress_and_boundaries() {
+        // Observed with C lou_backTranslate, dotsIO, including empty input,
+        // positive prefixes shorter than the minimum and the final post-rule.
+        let inputs = ["", "⠁", "⠤", "⠁⠤", "⠁⠁", "⠁⠁⠤", "⠤⠁"];
+        for (quantifier, expected) in [
+            ("", ["", "ax", "-x", "ax-x", "aax", "aax-x", "-ax"]),
+            ("2", ["", "ax", "-x", "ax-x", "ax", "ax-x", "-x"]),
+            ("1-3", ["", "ax", "-x", "ax-x", "aax", "aax-x", "-ax"]),
+            (".", ["", "ax", "-x", "ax-x", "aax", "aax-x", "-ax"]),
+        ] {
+            for class in ["%onlya", "$l"] {
+                let source = format!(
+                    "space \\s 0\nletter a 1\npunctuation - 36\nattribute onlya a\nnofor context [!{class}{quantifier}] \"x\"\n"
+                );
+                let translator =
+                    Translator::from_table_source(&source, Direction::Backward).unwrap();
+                for (input, expected) in inputs.iter().zip(expected) {
+                    assert_eq!(
+                        translator.translate(input),
+                        expected,
+                        "{class}{quantifier}: {input}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_backward_negated_mode_reset_leaves_the_cell_for_normal_translation() {
+        let source = "letter a 1\npunctuation - 36\nattribute onlya a\nnofor context [@6] #1=1\nnofor context #1=1[!%onlya] *#1=0\n";
+        let translator = Translator::from_table_source(source, Direction::Backward).unwrap();
+        assert_eq!(translator.translate("⠠⠤⠁"), "-a");
+        assert_eq!(translator.translate("⠠⠁⠤"), "a-");
+    }
+
+    #[test]
+    fn a_context_in_the_literal_rule_chain_precedes_a_variable_only_context() {
+        // th-g0: a consuming context keeps the ellipsis mode alive. The
+        // variable-only reset is considered only when no literal context wins.
+        let source = "punctuation . 256\nnoback context \"...\" @6-6-6#1=1\nnoback context #1=1\".\" @6\nnoback context #1=1 #1=0\n";
+        let translator = Translator::from_table_source(source, Direction::Forward).unwrap();
+        assert_eq!(translator.translate(".........."), "⠠⠠⠠⠠⠠⠠⠠⠠⠠⠠");
+    }
+
+    #[test]
+    fn a_match_with_a_leading_hyphen_requires_the_rest_of_its_context() {
+        let definitions =
+            "lowercase a 1\nlowercase b 12\nlowercase c 14\nlowercase x 1346\npunctuation - 36\n";
+        let after = Translator::from_table_source(
+            &format!("{definitions}noback match - a -bc 123456\n"),
+            Direction::Forward,
+        )
+        .unwrap();
+        assert_eq!(after.translate("abc"), "⠁⠃⠉");
+        assert_eq!(after.translate("ax"), "⠁⠭");
+        assert_eq!(after.translate("a-bc"), "⠿⠤⠃⠉");
+        let before = Translator::from_table_source(
+            &format!("{definitions}noback match -bc a - 123456\n"),
+            Direction::Forward,
+        )
+        .unwrap();
+        assert_eq!(before.translate("bca"), "⠃⠉⠁");
+        assert_eq!(before.translate("-bca"), "⠤⠃⠉⠿");
+    }
+
+    #[test]
+    fn zero_width_context_rules_do_not_chain_at_one_position() {
+        // liblouis's posIncremented gates all context rules after a
+        // zero-width action, not just another application of the same rule.
+        let table = "lowercase a 1\nnoback context []\"a\" @6\nnoback context []\"a\" @4\n";
+        let forward = Translator::from_table_source(table, Direction::Forward).unwrap();
+        let result = forward
+            .translate_with_options("aa", &TranslationOptions::default().with_cursor_position(1));
+        assert_eq!(result.output(), "⠠⠁⠠⠁");
+        assert_eq!(result.output_positions(), [0, 2]);
+        assert_eq!(result.input_positions(), [0, 0, 1, 1]);
+        assert_eq!(result.cursor_position(), Some(2));
+    }
+
+    #[test]
+    fn a_zero_width_context_effect_does_not_enable_another_context_at_the_same_position() {
+        let table =
+            "lowercase a 1\nnoback context #1=0[]\"a\" #1=1\nnoback context #1=1[]\"a\" @6\n";
+        let forward = Translator::from_table_source(table, Direction::Forward).unwrap();
+        assert_eq!(forward.translate("aa"), "⠁⠠⠁");
+    }
+
+    #[test]
+    fn a_zero_width_pass_rule_does_not_enable_another_pass_at_the_same_position() {
+        let table = "lowercase a 1\nnoback pass2 []@1 @6\nnoback pass2 []@1 @4\n";
+        let forward = Translator::from_table_source(table, Direction::Forward).unwrap();
+        assert_eq!(forward.translate("aa"), "⠠⠁⠠⠁");
+    }
+
     // a translator is meant to be shared between threads
     #[test]
     fn translator_is_send_and_sync() {
@@ -317,10 +617,10 @@ mod tests {
             emphasis("⠃⠀⠨⠂⠁⠃⠨⠄⠁").spans(),
             [EmphasisSpan::new("italic", 2..4)]
         );
-        // a word without an end indicator ends at the space
+        // C includes the terminating space in a word without an end indicator.
         assert_eq!(
             emphasis("⠨⠂⠁⠃⠀⠁").spans(),
-            [EmphasisSpan::new("italic", 0..2)]
+            [EmphasisSpan::new("italic", 0..3)]
         );
         // forward, the emphasis comes with the input
         let forward = Translator::from_table_source(table, Direction::Forward).unwrap();
@@ -333,25 +633,10 @@ mod tests {
     }
 
     #[test]
-    fn a_base_character_must_be_defined_in_some_direction() {
-        let error =
-            Translator::from_table_source("base uppercase A a", Direction::Forward).unwrap_err();
-        let Error::Compile(error) = error else {
-            panic!("expected a compile error, got {error:?}");
-        };
-        assert_eq!(
-            *error.kind(),
-            CompileErrorKind::BaseCharacterNotDefined {
-                base: 'a',
-                derived: 'A'
-            }
-        );
-        // table source in memory has no path, and the rule is on the first line
-        assert_eq!((error.path(), error.line()), (None, 1));
-        assert_eq!(
-            error.to_string(),
-            "line 1: base character 'a' of 'A' not defined"
-        );
+    fn an_undefined_base_character_does_not_prevent_table_compilation() {
+        let translator =
+            Translator::from_table_source("base uppercase A a", Direction::Forward).unwrap();
+        assert_eq!(translator.translate("Aa"), "⠄⡳⠭⠴⠴⠲⠂⠄⠄⡳⠭⠴⠴⠖⠂⠄");
         // defined forward only: backward there is nothing to derive, which is fine
         let table = "noback lowercase a 1\nbase uppercase A a\n";
         for direction in [Direction::Forward, Direction::Backward] {

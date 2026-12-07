@@ -158,6 +158,7 @@ impl<'a> PatternParser<'a> {
             Some('l') => Ok(Attribute::Class(CharacterClass::Lowercase)),
             Some('.') => Ok(Attribute::Class(CharacterClass::Punctuation)),
             Some('$') => Ok(Attribute::Class(CharacterClass::Sign)),
+            Some('m') => Ok(Attribute::Class(CharacterClass::Math)),
             Some('~') => Ok(Attribute::Class(CharacterClass::Seqdelimiter)),
             Some('<') => Ok(Attribute::Class(CharacterClass::Seqbeforechars)),
             Some('>') => Ok(Attribute::Class(CharacterClass::Seqafterchars)),
@@ -340,7 +341,10 @@ impl<'a> PatternParser<'a> {
     }
 
     pub fn pattern(&mut self) -> Result<Patterns, ParseError> {
-        if self.chars.next_if(|&c| c == '-').is_some() {
+        // Only a standalone '-' means an empty pre/post pattern. In a
+        // longer pattern it is a literal, including at the beginning.
+        if self.chars.clone().eq(['-']) {
+            self.chars.next();
             return Ok(Patterns(vec![Pattern::Empty]));
         }
         if self.chars.peek().is_none() {
@@ -358,6 +362,26 @@ impl<'a> PatternParser<'a> {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn a_leading_hyphen_is_empty_only_when_it_is_the_whole_pattern() {
+        for side in [Side::Pre, Side::Post] {
+            assert_eq!(
+                PatternParser::new("-", side).pattern(),
+                Ok(Patterns(vec![Pattern::Empty]))
+            );
+            for source in ["-abc", "--", "a-b"] {
+                assert_eq!(
+                    PatternParser::new(source, side).pattern(),
+                    Ok(Patterns(vec![Pattern::Characters(source.into())]))
+                );
+            }
+            assert_eq!(
+                PatternParser::new("-)", side).pattern(),
+                Err(ParseError::TrailingInput(')'))
+            );
+        }
+    }
 
     #[test]
     fn attributes_print_in_match_syntax() {

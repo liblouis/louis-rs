@@ -60,7 +60,7 @@ impl CompbrlWords {
     }
 }
 
-// ── Builder ──────────────────────────────────────────────────────────────────
+// -- Builder ------------------------------------------------------------------
 
 /// Builder for [`Indicator`].
 #[derive(Debug)]
@@ -95,7 +95,7 @@ impl IndicatorBuilder {
     }
 }
 
-// ── Indicator ────────────────────────────────────────────────────────────────
+// -- Indicator ----------------------------------------------------------------
 
 /// Compiled computer braille indicator.
 #[derive(Debug, Clone)]

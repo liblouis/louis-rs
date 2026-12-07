@@ -270,7 +270,7 @@ mod tests {
         b.lenmodephrase("digit", 2);
         let indicator = b.build(&digit_ctx()).unwrap();
 
-        // Two separate digit words -> reaches the (default-lowered) threshold, uses
+        // Two separate digit words to reaches the (default-lowered) threshold, uses
         // begmodephrase, falls back to the shared endmode closer (no endmodephrase set).
         let result = indicator.precompute("1 2");
         assert_eq!(outputs_at(&result, 0), vec!["⠼⠼⠼"]);

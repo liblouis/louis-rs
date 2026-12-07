@@ -16,6 +16,7 @@ use crate::parser::{AnchoredRule, Braille, Rule};
 
 mod beg_word;
 mod context_pattern;
+mod context_program;
 mod effect;
 mod end_word;
 mod indication;

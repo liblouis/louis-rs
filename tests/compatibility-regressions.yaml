@@ -1,0 +1,80 @@
+# Small, self-contained C liblouis compatibility cases.
+# The position maps and cursor in the first case were checked with lou_translate.
+display: unicode.dis
+flags: {testmode: forward}
+
+table: |
+  punctuation . 256
+  noback context "..." @6-6-6#1=1
+  noback context #1=1"." @6
+  noback context #1=1 #1=0
+tests:
+  - ['..........', '⠠⠠⠠⠠⠠⠠⠠⠠⠠⠠']
+
+table: |
+  lowercase a 1
+  noback context []"a" @6
+  noback context []"a" @4
+tests:
+  - [aa, '⠠⠁⠠⠁', {inputPos: [0, 0, 1, 1], outputPos: [0, 2], cursorPos: [1, 2]}]
+
+table: |
+  lowercase a 1
+  noback context #1=0[]"a" #1=1
+  noback context #1=1[]"a" @6
+tests:
+  - [aa, '⠁⠠⠁']
+
+table: |
+  lowercase a 1
+  noback pass2 []@1 @6
+  noback pass2 []@1 @4
+tests:
+  - [aa, '⠠⠁⠠⠁']
+
+table: |
+  lowercase a 1
+  lowercase b 12
+  lowercase c 14
+  lowercase x 1346
+  punctuation - 36
+  noback match - a -bc 123456
+tests:
+  - [abc, '⠁⠃⠉']
+  - [ax, '⠁⠭']
+  - [a-bc, '⠿⠤⠃⠉']
+
+table: |
+  lowercase a 1
+  lowercase b 12
+  lowercase c 14
+  punctuation - 36
+  noback match -bc a - 123456
+tests:
+  - [bca, '⠃⠉⠁']
+  - [-bca, '⠤⠃⠉⠿']
+
+flags: {testmode: backward}
+table: |
+  space \s 0
+  letter a 1
+  punctuation - 36
+  attribute onlya a
+  nofor context [!%onlya] "x"
+tests:
+  - ['⠁', ax]
+  - ['⠤', '-x']
+  - ['⠁⠤', 'ax-x']
+  - ['⠤⠁', '-ax']
+
+table: |
+  space \s 0
+  letter a 1
+  punctuation - 36
+  attribute onlya a
+  nofor context [!%onlya2] "x"
+flags: {testmode: backward}
+tests:
+  - ['⠁⠁', ax]
+  - ['⠁⠁⠤', 'ax-x']
+  - ['⠤⠁', '-x']

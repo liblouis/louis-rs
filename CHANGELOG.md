@@ -15,6 +15,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   neither a letter nor in `capsmodechars`, also within one rule's output:
   a rule writing "a-" then "b" gives "A-b" rather than "A-B". `endcaps`
   no longer ends an open capitals word.
+### Fixed
+- Load all pinned corpus YAML blocks with libyaml-compatible events and
+  per-file relative includes. Generate Dutch tables with GNU m4 in the corpus
+  runner; accept Latin-1 dictionaries, UTF-16 multipass escapes, file-local
+  nested macros, grouping delimiters in correct rules, terminal attribute
+  prefixes and math match attributes. Rank metadata queries using C's scoring.
+- Execute cursor-based multipass tests that cannot use the forward regexp
+  representation. Preserve backward character-chain ordering around undefined
+  indicators, including Italian blank cells. Report exact assertion, block
+  and YAML-reader error counts even in summary mode.
+- Backward capsletter takes C priority over a colliding letter, including at
+  EOF. C-compatible copies of the Arabic issue, Kannada and mixed-case YAML
+  tests retain 116 directional checks with verified C expectations and no xfail.
+- Local C compatibility: table display encoding, ordered attributes and base
+  definitions, backward captures and word emphasis, runtime numeric mode and
+  nocont replay, repeated capital signs, overlapping backward lookbehind,
+  multipass priority, postpunc boundaries, ASCII no_translate, copied-text
+  positions and optional outputPos cursor semantics. YAML assertion failures
+  now cause a failing CLI exit status. See COMPATIBILITY_PATCHES.md for scope.
+- Backward negated attribute tests preserve C liblouis's matching-prefix
+  consumption and leave the mismatching cell for ordinary translation.
+  Unindexed backward contexts run once after replacement, including at EOF,
+  in definition order, rather than before the first input cell.
+- A literal `context` selected from the character rule chains is applied
+  before a variable-only context reset, as in C liblouis. This preserves
+  Thai ellipsis mode when zero-width rules are limited to one per position.
+- At most one zero-width `context` or multipass rule fires at an input
+  position, as in C liblouis. A variable assignment by that rule does not
+  enable another context rule until input advances (#107).
+- A leading hyphen in a longer `match` pre/post pattern is literal;
+  only a standalone `-` means the empty pattern (#100).
 
 ## [0.4.2] - 2026-12-05
 
@@ -661,8 +692,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   threshold, and `begcapsphrase` is preferred over `begcaps` when both are
   defined.
 - `Translator::translate_with_options` now fills `TranslationResult`'s
-  `output_positions` (input char → output cell), `input_positions` (output cell
-  → input char) and, when `TranslationOptions::with_cursor_pos` is given, the
+  `output_positions` (input char to output cell), `input_positions` (output cell
+  to input char) and, when `TranslationOptions::with_cursor_pos` is given, the
   translated `cursor_pos`. Positions are composed over all pipeline stages
   (`correct`, main, `pass2`–`pass4`) in both directions.
 - The `check` subcommand now verifies the `inputPos`, `outputPos` and

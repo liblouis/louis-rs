@@ -22,6 +22,7 @@ use crate::test::TestResult;
 
 mod test;
 mod yaml;
+mod yaml_events;
 
 use tabled::{
     Table, Tabled,
@@ -358,7 +359,12 @@ fn check_yaml_file(path: &Path) -> Result<Vec<test::TestResult>, String> {
     let file =
         File::open(path).map_err(|e| format!("Could not open yaml file {:?} ({})", path, e))?;
     let mut parser = YAMLParser::new(file)
-        .map_err(|e| format!("Could not create parser {:?} ({:?})", path, e))?;
+        .map_err(|e| format!("Could not create parser {:?} ({:?})", path, e))?
+        .with_base_dir(
+            path.parent()
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf(),
+        );
     parser
         .yaml()
         .map_err(|e| format!("{}: {}", path.display(), e))
@@ -371,11 +377,22 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
     let outcomes: Vec<_> = paths.par_iter().map(|path| check_yaml_file(path)).collect();
 
     let mut unreadable = false;
+    let mut unreadable_files = 0;
+    let mut block_errors = 0;
+    let mut failed = false;
     let mut total = YAMLTestResult::default();
     let mut yaml_results: Vec<YAMLTestResult> = Vec::new();
     for (path, outcome) in paths.iter().zip(outcomes) {
         match outcome {
             Ok(test_results) => {
+                block_errors += test_results
+                    .iter()
+                    .filter(|result| result.is_error())
+                    .count();
+                let has_failure = test_results
+                    .iter()
+                    .any(|r| matches!(r, TestResult::Failure(_) | TestResult::Error(_)));
+                failed |= has_failure;
                 // a block that never ran is not a test, so it stays out of the
                 // denominator of the success/failure percentages; it is reported
                 // on stderr instead
@@ -425,7 +442,18 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
                         eprintln!("{}: {}", path.display(), error);
                     }
                 }
+                if summary && has_failure {
+                    println!("File: {}", path.display());
+                    for result in &test_results {
+                        if matches!(result, TestResult::Failure(_)) {
+                            println!("{result:?}");
+                        }
+                    }
+                }
                 if !summary {
+                    if has_failure {
+                        println!("File: {}", path.display());
+                    }
                     for res in &test_results {
                         if !res.is_success() && !res.is_error() && !res.is_skipped() {
                             println!("{:?}", res);
@@ -436,10 +464,12 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
             Err(message) => {
                 eprintln!("{}", message);
                 unreadable = true;
+                unreadable_files += 1;
             }
         }
     }
     if summary {
+        let failures = total.failures + total.position_mismatches;
         yaml_results.sort_by_key(|r| r.tests);
         total.yaml_file = "Total".to_string();
         yaml_results.push(total);
@@ -448,13 +478,53 @@ fn check_yaml(paths: Vec<PathBuf>, summary: bool) -> ExitCode {
         // add a special separator above the Total row
         table.modify(Rows::last(), Border::inherit(Style::sharp()));
         println!("{}", table);
+        println!(
+            "Exact totals: {failures} unexpected assertion failures; {block_errors} block errors; {unreadable_files} unreadable YAML files."
+        );
     }
-    // Only a yaml file we could not read or parse is an error; failing tests are
-    // a result, not a failure of the run.
-    if unreadable {
+    // Translation, map and table errors must fail automation as well as being
+    // printed. Expected failures and explicitly skipped tests remain separate.
+    if unreadable || failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+
+    fn status(name: &str, tests: &str) -> ExitCode {
+        let path = std::env::temp_dir().join(format!(
+            "louis-cli-status-{}-{name}.yaml",
+            std::process::id()
+        ));
+        std::fs::write(&path, format!("table: |\n  letter a 1\n{tests}\n")).unwrap();
+        let result = check_yaml(vec![path.clone()], false);
+        std::fs::remove_file(path).unwrap();
+        result
+    }
+
+    #[test]
+    fn failed_translations_and_positions_fail_the_command() {
+        assert_eq!(
+            status("translation", "tests:\n  - [a, b]"),
+            ExitCode::FAILURE
+        );
+        assert_eq!(
+            status("position", "tests:\n  - [a, a, {outputPos: [2]}]"),
+            ExitCode::FAILURE
+        );
+    }
+
+    #[test]
+    fn successes_and_expected_failures_succeed() {
+        assert_eq!(status("success", "tests:\n  - [a, a]"), ExitCode::SUCCESS);
+        assert_eq!(
+            status("expected", "tests:\n  - [a, b, {xfail: true}]"),
+            ExitCode::SUCCESS
+        );
     }
 }
 

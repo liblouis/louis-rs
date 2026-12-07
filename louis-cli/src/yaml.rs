@@ -2,12 +2,11 @@
 
 use std::{
     collections::HashMap, fs::File, io::Read, iter::Peekable, num::ParseIntError, path::PathBuf,
-    vec,
 };
 
 use louis::internals::{parser, parser::EscapingContext, parser::unescape};
 
-use saphyr_parser::{BufferedInput, Event, Parser, ScalarStyle, ScanError, Span};
+use crate::yaml_events::{Event, Events, ScalarStyle, ScanError, Span};
 
 use crate::test::{
     CursorPosition, Display, Expectation, ExpectedFailure, Table, TableQuery, Test, TestError,
@@ -49,7 +48,8 @@ pub enum ParseError {
 }
 
 pub struct YAMLParser {
-    events: Peekable<Parser<'static, BufferedInput<vec::IntoIter<char>>>>,
+    events: Peekable<Events>,
+    base_dir: Option<PathBuf>,
 }
 
 impl YAMLParser {
@@ -57,15 +57,21 @@ impl YAMLParser {
         // read_to_string rejects input that is not UTF-8
         let mut content = String::new();
         reader.read_to_string(&mut content)?;
-        let chars: Vec<char> = content.chars().collect();
+        let events = Events::new(content)?;
         Ok(Self {
-            events: Parser::new_from_iter(chars.into_iter()).peekable(),
+            events: events.peekable(),
+            base_dir: None,
         })
+    }
+
+    pub fn with_base_dir(mut self, directory: PathBuf) -> Self {
+        self.base_dir = Some(directory);
+        self
     }
 
     /// The next event. A YAML syntax error is reported as such rather than as an
     /// unexpected event.
-    fn next_event(&mut self) -> Result<(Event<'static>, Span), ParseError> {
+    fn next_event(&mut self) -> Result<(Event, Span), ParseError> {
         Ok(self.events.next().ok_or(ParseError::UnexpectedEnd)??)
     }
 
@@ -73,20 +79,20 @@ impl YAMLParser {
         ParseError::Unexpected {
             expected,
             found: format!("{event:?}"),
-            line: span.start.line(),
+            line: span.line(),
         }
     }
 
     fn scalar(&mut self) -> Result<String, ParseError> {
         match self.next_event()? {
-            (Event::Scalar(value, ..), _) => Ok(value.into_owned()),
+            (Event::Scalar(value, ..), _) => Ok(value),
             e => Err(Self::unexpected("scalar", e)),
         }
     }
 
     fn mapping_start(&mut self) -> Result<(), ParseError> {
         match self.next_event()? {
-            (Event::MappingStart(..), _) => Ok(()),
+            (Event::MappingStart, _) => Ok(()),
             e => Err(Self::unexpected("mapping start", e)),
         }
     }
@@ -100,7 +106,7 @@ impl YAMLParser {
 
     fn sequence_start(&mut self) -> Result<(), ParseError> {
         match self.next_event()? {
-            (Event::SequenceStart(..), _) => Ok(()),
+            (Event::SequenceStart, _) => Ok(()),
             e => Err(Self::unexpected("sequence start", e)),
         }
     }
@@ -123,7 +129,7 @@ impl YAMLParser {
 
     fn display_table(&mut self) -> Result<Display, ParseError> {
         let table = match self.events.peek() {
-            Some(Ok((Event::SequenceStart(..), _))) => Display::List(self.table_list()?),
+            Some(Ok((Event::SequenceStart, _))) => Display::List(self.table_list()?),
             // a block literal (`|`) or folded (`>`) scalar is an inline table
             Some(Ok((Event::Scalar(_, ScalarStyle::Literal | ScalarStyle::Folded, ..), _))) => {
                 Display::Inline(self.scalar()?)
@@ -167,7 +173,7 @@ impl YAMLParser {
 
     fn table(&mut self) -> Result<Table, ParseError> {
         let table = match self.events.peek() {
-            Some(Ok((Event::MappingStart(..), _))) => {
+            Some(Ok((Event::MappingStart, _))) => {
                 let query = self.table_query()?;
                 if query.contains_key("__assert-match") {
                     Table::Simple(query.get("__assert-match").unwrap().into())
@@ -175,7 +181,7 @@ impl YAMLParser {
                     Table::Query(query)
                 }
             }
-            Some(Ok((Event::SequenceStart(..), _))) => Table::List(self.table_list()?),
+            Some(Ok((Event::SequenceStart, _))) => Table::List(self.table_list()?),
             // a block literal (`|`) or folded (`>`) scalar is an inline table
             Some(Ok((Event::Scalar(_, ScalarStyle::Literal | ScalarStyle::Folded, ..), _))) => {
                 Table::Inline(self.scalar()?)
@@ -247,7 +253,7 @@ impl YAMLParser {
 
     fn xfail(&mut self) -> Result<ExpectedFailure, ParseError> {
         match self.events.peek() {
-            Some(Ok((Event::MappingStart(..), _))) => self.xfail_mapping_value(),
+            Some(Ok((Event::MappingStart, _))) => self.xfail_mapping_value(),
             Some(Ok((Event::Scalar(..), _))) => Ok(ExpectedFailure::both(self.xfail_value()?)),
             _ => Err(ParseError::InvalidXFail),
         }
@@ -305,7 +311,7 @@ impl YAMLParser {
 
     fn cursor_position(&mut self) -> Result<CursorPosition, ParseError> {
         let pos = match self.events.peek() {
-            Some(Ok((Event::SequenceStart(..), _))) => {
+            Some(Ok((Event::SequenceStart, _))) => {
                 self.sequence_start()?;
                 let p = CursorPosition::Tuple(self.usize_value()?, self.usize_value()?);
                 self.sequence_end()?;
@@ -367,7 +373,7 @@ impl YAMLParser {
         let mut cursor_pos = None;
         let mut modes = TranslationModes::empty();
         let mut tests_output_buffer = false;
-        if let Some(Ok((Event::MappingStart(..), _))) = self.events.peek() {
+        if let Some(Ok((Event::MappingStart, _))) = self.events.peek() {
             self.mapping_start()?;
             while let Some(Ok((Event::Scalar(..), _))) = self.events.peek() {
                 let value = self.scalar()?;
@@ -427,7 +433,7 @@ impl YAMLParser {
     fn tests(&mut self) -> Result<Vec<Test>, ParseError> {
         let mut tests: Vec<Test> = Vec::new();
         self.sequence_start()?;
-        while let Some(Ok((Event::SequenceStart(..), _))) = self.events.peek() {
+        while let Some(Ok((Event::SequenceStart, _))) = self.events.peek() {
             tests.push(self.test()?);
         }
         self.sequence_end()?;
@@ -450,7 +456,7 @@ impl YAMLParser {
 
     fn document_start(&mut self) -> Result<(), ParseError> {
         match self.next_event()? {
-            (Event::DocumentStart(..), _) => Ok(()),
+            (Event::DocumentStart, _) => Ok(()),
             e => Err(Self::unexpected("document start", e)),
         }
     }
@@ -503,7 +509,8 @@ impl YAMLParser {
                         &current_tables,
                         &test_mode,
                         &tests,
-                    );
+                    )
+                    .with_base_dir(self.base_dir.as_deref());
                     // A block whose table will not load is reported as one error
                     // among the results rather than aborting the whole file.
                     match suite.check() {
@@ -541,7 +548,9 @@ mod tests {
             .unwrap()
             .write_all(yaml.as_bytes())
             .unwrap();
-        let results = YAMLParser::new(File::open(&path).unwrap())?.yaml();
+        let results = YAMLParser::new(File::open(&path).unwrap())?
+            .with_base_dir(path.parent().unwrap().to_path_buf())
+            .yaml();
         let _ = std::fs::remove_file(&path);
         results
     }
@@ -557,7 +566,30 @@ mod tests {
         assert!(results[0].is_success());
     }
 
-    const AB_TABLE: &str = "table: |\n  letter a 1\n  letter b 12\n";
+    #[test]
+    fn libyaml_flow_indentation_preserves_repeated_test_blocks() {
+        let results = run("flow_indentation", "table: |\n  letter a 1\ntests:\n- [\na, a]\ntable: |\n  letter b 12\ntests:\n- [b,\n b]\n").unwrap();
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(TestResult::is_success));
+    }
+
+    #[test]
+    fn inline_tables_find_includes_relative_to_the_yaml_file() {
+        let name = format!("louis-relative-{}.uti", std::process::id());
+        let path = std::env::temp_dir().join(&name);
+        std::fs::write(&path, "letter a 1\n").unwrap();
+        let result = run(
+            "relative_include",
+            &format!("table: |\n  include {name}\ntests:\n  - [aa, aa]\n"),
+        );
+        std::fs::remove_file(path).unwrap();
+        let results = result.unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].is_success());
+    }
+
+    const AB_TABLE: &str =
+        "display: |\n  display ⠁ 1\n  display ⠃ 12\ntable: |\n  letter a 1\n  letter b 12\n";
 
     #[test]
     fn flags_apply_to_the_next_tests_block_only() {

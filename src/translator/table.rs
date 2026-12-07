@@ -12,6 +12,7 @@ use crate::{
 #[derive(Debug, Default)]
 pub struct TableContext {
     character_definitions: CharacterDefinition,
+    literal_definitions: CharacterDefinition,
     character_classes: CharacterClasses,
     dots_classes: CharacterClasses,
     swap_classes: SwapClasses,
@@ -26,6 +27,7 @@ impl TableContext {
     ) -> Self {
         Self {
             character_definitions: CharacterDefinition::default(),
+            literal_definitions: CharacterDefinition::default(),
             character_classes,
             dots_classes,
             swap_classes,
@@ -48,6 +50,10 @@ impl TableContext {
         &self.character_definitions
     }
 
+    pub fn literal_definitions(&self) -> &CharacterDefinition {
+        &self.literal_definitions
+    }
+
     pub fn character_classes(&self) -> &CharacterClasses {
         &self.character_classes
     }
@@ -62,6 +68,7 @@ impl TableContext {
 
     pub fn compile(rules: &[AnchoredRule]) -> Result<TableContext, CompileError> {
         let mut character_definitions = CharacterDefinition::new();
+        let mut literal_definitions = CharacterDefinition::new();
         let mut character_classes = CharacterClasses::default();
         let mut dots_classes = CharacterClasses::default();
         let mut swap_classes = SwapClasses::default();
@@ -73,6 +80,11 @@ impl TableContext {
         // backward translation asks whether a neighbouring *cell* is a letter and a
         // contraction's cell only qualifies via the rule that produced it.
         for rule in rules {
+            if let Some((character, dots)) = rule.rule.character_definition()
+                && dots.len() == 1
+            {
+                literal_definitions.insert(character, &dots.to_string());
+            }
             match &rule.rule {
                 Rule::Space {
                     character, dots, ..
@@ -164,13 +176,41 @@ impl TableContext {
             }
         }
         // go through the rules again with all the character_definitions sorted out
+        let mut previously_defined = std::collections::HashSet::new();
         for rule in rules {
+            let declared = match &rule.rule {
+                Rule::Base { name, .. }
+                | Rule::Attribute { name, .. }
+                | Rule::Class { name, .. }
+                | Rule::Modeletter { name, .. }
+                | Rule::Begmodeword { name, .. }
+                | Rule::Endmodeword { name, .. }
+                | Rule::Begmode { name, .. }
+                | Rule::Endmode { name, .. }
+                | Rule::Begmodephrase { name, .. }
+                | Rule::Endmodephrase { name, .. }
+                | Rule::Lenmodephrase { name, .. } => Some(name),
+                _ => None,
+            };
+            if let Some(name) = declared {
+                let class = CharacterClass::from(name.as_str());
+                character_classes.declare_user_class(&class);
+                dots_classes.declare_user_class(&class);
+            }
+            if let Some((character, _)) = rule.rule.character_definition() {
+                previously_defined.insert(character);
+            }
             match &rule.rule {
                 Rule::Base {
                     derived,
                     base,
                     name,
                 } => {
+                    // A previous definition takes precedence over this base.
+                    // A later definition supplies cells but retains its class.
+                    if previously_defined.contains(derived) {
+                        continue;
+                    }
                     if let Some(translation) = character_definitions.get(base).cloned() {
                         character_definitions.insert(*derived, &translation);
                         character_classes.insert(CharacterClass::from(name.as_str()), *derived);
@@ -294,8 +334,21 @@ impl TableContext {
                 _ => (),
             }
         }
+        for rule in rules {
+            if let Rule::CheckAttributes { names } = &rule.rule {
+                for name in names {
+                    if character_classes
+                        .get(&CharacterClass::from(name.as_str()))
+                        .is_none()
+                    {
+                        return Err(super::CompileErrorKind::ClassNotDefined(name.clone()).at(rule));
+                    }
+                }
+            }
+        }
         Ok(TableContext {
             character_definitions,
+            literal_definitions,
             character_classes,
             dots_classes,
             swap_classes,

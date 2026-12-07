@@ -51,6 +51,7 @@ fn closes(rule: Option<&Rule>) -> bool {
         rule,
         Some(
             Rule::Endemph { .. }
+                | Rule::Endcomp { .. }
                 | Rule::Endemphword { .. }
                 | Rule::Endcaps { .. }
                 | Rule::Endcapsword { .. }
@@ -185,6 +186,23 @@ impl PositionMap {
                 .collect();
             output_len = stage_output_len;
         }
+        // C derives outputPos from the final composed input mapping. Filling
+        // gaps independently at each pass loses positions when a later pass
+        // removes cells that an earlier pass inserted.
+        if direction == Direction::Forward && !input_positions.is_empty() {
+            let mut input = 0;
+            let mut output = 0;
+            for (index, &origin) in input_positions.iter().enumerate() {
+                if origin > input {
+                    while input < origin && input < input_len {
+                        output_positions[input] = output;
+                        input += 1;
+                    }
+                    output = index;
+                }
+            }
+            output_positions[input..].fill(output);
+        }
         clamp_to_last(&mut output_positions, output_len);
         clamp_to_last(&mut input_positions, input_len);
         Self {
@@ -233,6 +251,21 @@ mod tests {
 
     fn translation(input: &str, output: &str) -> ResolvedTranslation {
         ResolvedTranslation::new(input, output, 0, TranslationStage::Main, None)
+    }
+
+    #[test]
+    fn output_positions_use_the_final_mapping_after_deleting_an_inserted_cell() {
+        let stages = vec![
+            vec![translation("a", "x"), translation("b", "yz")],
+            vec![
+                translation("x", "q"),
+                translation("y", ""),
+                translation("z", "r"),
+            ],
+        ];
+        let map = PositionMap::from_trace(2, &stages, Direction::Forward);
+        assert_eq!(map.input_positions(), [0, 1]);
+        assert_eq!(map.output_positions(), [0, 1]);
     }
 
     /// The lengths the position algorithms actually consume.
@@ -462,7 +495,7 @@ mod tests {
 
     #[test]
     fn map_insertion_prepends_to_the_next_char_across_stages() {
-        // "f,oobar" -> correct-stage inserts "-" before the first "o" -> "f,-oobar" ->
+        // "f,oobar" to correct-stage inserts "-" before the first "o" to "f,-oobar" to
         // main-stage translation. liblouis attributes the inserted "-" cell to the "o"
         // that triggered the insertion rather than to the "," before it.
         let map = forward_map(

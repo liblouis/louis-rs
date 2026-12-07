@@ -29,6 +29,8 @@ pub struct HyphenationTable {
 /// to a default.
 #[derive(thiserror::Error, Debug)]
 pub enum ParseError {
+    #[error("invalid UTF-8 dictionary: {0}")]
+    InvalidUtf8(#[from] std::str::Utf8Error),
     #[error("line {line}: expected a number after {directive}, found {found:?}")]
     InvalidHyphenMin {
         line: usize,
@@ -42,6 +44,23 @@ pub enum ParseError {
 }
 
 impl HyphenationTable {
+    /// Decode the dictionary according to its first-line encoding marker.
+    pub fn parse_bytes(source: &[u8]) -> Result<Self, ParseError> {
+        let header = source
+            .split(|&byte| byte == b'\n')
+            .next()
+            .unwrap_or_default();
+        if header
+            .strip_suffix(b"\r")
+            .unwrap_or(header)
+            .eq_ignore_ascii_case(b"ISO8859-1")
+        {
+            let decoded: String = source.iter().map(|&byte| char::from(byte)).collect();
+            Self::parse(&decoded)
+        } else {
+            Self::parse(std::str::from_utf8(source)?)
+        }
+    }
     /// Parse a `.dic` hyphenation-pattern file.
     ///
     /// `LEFTHYPHENMIN`/`RIGHTHYPHENMIN` set the boundary minima when
@@ -59,16 +78,11 @@ impl HyphenationTable {
             if line.is_empty() {
                 continue;
             }
-            // The first line is an encoding marker; we only support UTF-8.
-            if lineno == 0 {
-                if line.eq_ignore_ascii_case("UTF-8") {
-                    continue;
-                }
-                if line.eq_ignore_ascii_case("ISO8859-1") {
-                    return Err(ParseError::UnsupportedEncoding {
-                        encoding: line.to_string(),
-                    });
-                }
+            // The byte reader has decoded the dictionary's encoding already.
+            if lineno == 0
+                && (line.eq_ignore_ascii_case("UTF-8") || line.eq_ignore_ascii_case("ISO8859-1"))
+            {
+                continue;
             }
             // Comment lines.
             if line.starts_with('#') || line.starts_with('%') {
@@ -165,7 +179,7 @@ fn parse_hyphenmin(
         })
 }
 
-/// ".ab3a" -> ("aba", `[0,0,3,0]`) -- letters plus one score per gap
+/// ".ab3a" to ("aba", `[0,0,3,0]`) -- letters plus one score per gap
 /// (len(letters) + 1 of them). Fails if no digit was found, since such a
 /// pattern could never produce a break anywhere.
 fn parse_pattern(pattern: &str, lineno: usize) -> Result<(String, Vec<u8>), ParseError> {
@@ -222,8 +236,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_iso8859_1_encoding() {
-        assert!(HyphenationTable::parse("ISO8859-1\n.ab3a\n").is_err());
+    fn decodes_iso8859_1_patterns() {
+        let table = HyphenationTable::parse_bytes(b"ISO8859-1\n.\xe91a\n").unwrap();
+        assert_eq!(table.break_points("éa"), [true]);
     }
 
     #[test]

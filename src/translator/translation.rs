@@ -58,6 +58,8 @@ pub enum TranslationTarget {
     /// Translate the captured characters one by one by their character definitions, without
     /// any other rule or indicator
     TranslateCapture,
+    /// Backward context copy: translate cells by their character definitions.
+    BackTranslateCapture,
 }
 
 impl std::fmt::Display for TranslationTarget {
@@ -78,6 +80,16 @@ impl TranslationTarget {
             TranslationTarget::Literal(_) => self,
             TranslationTarget::Capture => TranslationTarget::Literal(captured.to_string()),
             TranslationTarget::Swap(swapper) => TranslationTarget::Literal(swapper.swap(captured)),
+            TranslationTarget::BackTranslateCapture => TranslationTarget::Literal(
+                captured
+                    .chars()
+                    .map(|c| {
+                        fallback_definitions
+                            .character(&c.to_string())
+                            .map_or_else(|| c.to_string(), String::from)
+                    })
+                    .collect(),
+            ),
             // FIXME: a character without a definition stays as it is, where liblouis's
             // putCharacter uses the `undefined` rule or the `\x…/` escape
             TranslationTarget::TranslateCapture => TranslationTarget::Literal(
@@ -158,6 +170,7 @@ impl Resolve for UnresolvedTranslation {
             .map(|t| t.to_string())
             .collect();
         ResolvedTranslation {
+            computer_braille_cursor: false,
             input: captured.to_string(),
             output: resolved,
             length: consumed.len(),
@@ -288,10 +301,11 @@ impl HasPrecedence for AnchoredRule {
 /// them all and puts them in order, lowest first, rather than picking one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Rank {
-    /// A forward main-stage `context` rule whose test starts with no literal characters wins
-    /// over everything else. liblouis files rules under their leading characters; having
-    /// none, these go on a separate list, which it checks after choosing a rule from its
-    /// chains, and the first one that matches overrides that choice (`findForPassRule`).
+    /// A forward main-stage `context` rule whose test starts with no literal characters
+    /// overrides a non-context choice from the literal-character chains. A context
+    /// already chosen in those chains runs directly; PrimaryTable handles that first.
+    /// With no leading characters, these rules go on a separate list, which liblouis
+    /// checks only if its chain choice was not a context (`findForPassRule`).
     /// An artifact of liblouis's indexing rather than a priority anyone chose, but tables
     /// depend on it.
     context_no_leading_literal: bool,
@@ -341,6 +355,8 @@ pub struct Rank {
 /// Maps an `input` string to an `output` which is typically also a string.
 #[derive(Debug, PartialEq, Clone, Default)]
 pub struct ResolvedTranslation {
+    /// Cursor-mode computer braille uses C's local cursor-status update.
+    computer_braille_cursor: bool,
     /// Input string to be translated
     input: String,
     /// The translation of `input`, typically Unicode braille. In the case of back-translation the
@@ -406,6 +422,7 @@ impl ResolvedTranslation {
     ) -> Self {
         Self {
             input: input.to_string(),
+            computer_braille_cursor: false,
             output: output.to_string(),
             length: input.chars().count(),
             weight,
@@ -418,6 +435,15 @@ impl ResolvedTranslation {
 
     pub fn input(&self) -> String {
         self.input.clone()
+    }
+
+    pub fn with_computer_braille_cursor(mut self, enabled: bool) -> Self {
+        self.computer_braille_cursor = enabled;
+        self
+    }
+
+    pub fn computer_braille_cursor(&self) -> bool {
+        self.computer_braille_cursor
     }
 
     pub fn output(&self) -> String {
@@ -500,6 +526,13 @@ impl ResolvedTranslation {
     /// [`origin`](Self::origin) where only the rule is needed.
     pub fn rule(&self) -> Option<&Rule> {
         self.origin.as_ref().map(|anchored| &anchored.rule)
+    }
+
+    /// The table definition order without cloning the anchored rule.
+    pub(crate) fn definition_order(&self) -> usize {
+        self.origin
+            .as_ref()
+            .map_or(usize::MAX, AnchoredRule::definition_order)
     }
 
     pub fn stage(&self) -> TranslationStage {

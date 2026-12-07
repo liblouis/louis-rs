@@ -69,7 +69,7 @@ impl fmt::Display for Query {
 /// Maps each `#+key: value` metadata pair found on the search path to the tables
 /// that carry it.
 #[derive(Debug, Clone)]
-pub struct Index(HashMap<(String, String), HashSet<PathBuf>>);
+pub struct Index(HashMap<PathBuf, HashMap<String, HashSet<String>>>);
 
 impl Index {
     /// Index the tables in the `LOUIS_TABLE_PATH` search path. Use [`Self::with_search_path`]
@@ -94,35 +94,67 @@ impl Index {
         Self::build(&SearchPath::from(search_path))
     }
 
-    /// The tables matching the query, best match first, like liblouis's `lou_findTables`.
-    ///
-    /// Today only a table carrying every one of the query's pairs matches, and the matches
-    /// come sorted by path. liblouis also ranks partial matches; that is still to come.
+    /// Positive-scoring candidates, best first, using C lou_findTable's
+    /// non-fuzzy feature penalties and implied Unicode-range preference.
+    /// Ties use lexical path order. Locale supplies language/region defaults.
     pub fn find(&self, query: &Query) -> Vec<&Path> {
         if query.is_empty() {
             return Vec::new();
         }
-        let candidates: Vec<_> = query.0.iter().map(|pair| self.0.get(pair)).collect();
-        // if any of the queries was not found in the index then the whole query is empty
-        if candidates.iter().any(|c| c.is_none()) {
-            Vec::new()
-        } else {
-            let candidates: Vec<_> = candidates.iter().flatten().collect();
-            // get the intersection of all sets
-            let mut found: Vec<&Path> = candidates[0]
-                .iter()
-                .filter(|c| candidates[1..].iter().all(|s| s.contains(*c)))
-                .map(PathBuf::as_path)
-                .collect();
-            found.sort();
-            found
-        }
+        let mut requested: HashMap<String, String> = query
+            .0
+            .iter()
+            .map(|(key, value)| (key.to_ascii_lowercase(), value.to_ascii_lowercase()))
+            .collect();
+        requested
+            .entry("unicode-range".into())
+            .or_insert_with(|| "ucs4".into());
+        let mut found: Vec<_> = self
+            .0
+            .iter()
+            .filter_map(|(path, features)| {
+                let mut score = 0i32;
+                for (key, value) in &requested {
+                    score += match features.get(key) {
+                        None => -20,
+                        Some(values) if values.contains(value) => 10,
+                        Some(values)
+                            if key == "unicode-range"
+                                && value == "ucs4"
+                                && values.contains("ucs2") =>
+                        {
+                            9
+                        }
+                        Some(values)
+                            if (key == "language" || key == "region")
+                                && values.iter().any(|range| {
+                                    value
+                                        .strip_prefix(range)
+                                        .is_some_and(|tail| tail.starts_with('-'))
+                                }) =>
+                        {
+                            10
+                        }
+                        Some(_) => -100,
+                    };
+                }
+                score -= features
+                    .keys()
+                    .filter(|key| !requested.contains_key(*key))
+                    .count() as i32;
+                (score > 0).then_some((score, path.as_path()))
+            })
+            .collect();
+        found.sort_by(|(a_score, a_path), (b_score, b_path)| {
+            b_score.cmp(a_score).then_with(|| a_path.cmp(b_path))
+        });
+        found.into_iter().map(|(_, path)| path).collect()
     }
 
     /// Derive the index by walking the whole of `search_path` and reading the
     /// metadata out of every table on it.
     fn build(search_path: &SearchPath) -> Result<Self, MetadataError> {
-        let mut index: HashMap<(String, String), HashSet<PathBuf>> = HashMap::new();
+        let mut index: HashMap<PathBuf, HashMap<String, HashSet<String>>> = HashMap::new();
 
         for dir in search_path.iter() {
             for entry in fs::read_dir(dir)? {
@@ -137,18 +169,35 @@ impl Index {
                             let v = value.trim();
                             if !k.is_empty()
                                 && !v.is_empty()
-                                && k.chars().all(|c| c.is_ascii_alphanumeric())
+                                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
                                 && v.chars().all(|c| c.is_ascii_graphic())
                             {
                                 index
-                                    .entry((k.into(), v.into()))
+                                    .entry(path.clone())
                                     .or_default()
-                                    .insert(path.clone());
+                                    .entry(k.to_ascii_lowercase())
+                                    .or_default()
+                                    .insert(v.to_ascii_lowercase());
                             }
                         }
                     }
                 }
             }
+        }
+        for features in index.values_mut() {
+            if let Some(locale) = features.get("locale").cloned() {
+                features
+                    .entry("language".into())
+                    .or_insert_with(|| locale.clone());
+                features.entry("region".into()).or_insert(locale);
+                features.remove("locale");
+            }
+            if let Some(language) = features.get("language").cloned() {
+                features.entry("region".into()).or_insert(language);
+            }
+            features
+                .entry("unicode-range".into())
+                .or_insert_with(|| HashSet::from(["ucs2".into()]));
         }
         Ok(Self(index))
     }
@@ -157,6 +206,32 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_unicode_range_outranks_the_ucs2_default() {
+        let dir = std::env::temp_dir().join(format!("louis-metadata-range-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("a.utb"),
+            "#+language: qqq\n#+unicode-range: ucs2\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("z.utb"),
+            "#+language: qqq\n#+unicode-range: ucs4\n",
+        )
+        .unwrap();
+        let index = Index::with_search_path(vec![dir.clone()]).unwrap();
+        assert_eq!(
+            index.find(&"language:qqq".parse().unwrap()),
+            [dir.join("z.utb"), dir.join("a.utb")]
+        );
+        assert_eq!(
+            index.find(&"language:qqq unicode-range:ucs2".parse().unwrap()),
+            [dir.join("a.utb")]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn find_returns_the_tables_carrying_every_pair_sorted() {

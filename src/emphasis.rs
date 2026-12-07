@@ -12,6 +12,9 @@ pub struct EmphasisSpan {
 impl EmphasisSpan {
     /// The class of a span in computer braille, see [`new`](Self::new)
     pub const COMPUTER_BRAILLE: &str = "computer_braille";
+    /// C's deprecated no_translate input typeform: ASCII characters are
+    /// written by their first single-cell definition, without indicators.
+    pub const NO_TRANSLATE: &str = "no_translate";
 
     /// Emphasis of `class` over the characters in `range`. The class is one the table
     /// declares with the `emphclass` opcode, e.g. `"italic"`, `"bold"` or `"underline"`, or

@@ -1,5 +1,18 @@
 # Architecture
 
+Local compatibility changes are recorded in [COMPATIBILITY_PATCHES.md](../COMPATIBILITY_PATCHES.md).
+Unlike the upstream description below, numeric mode follows the positions actually
+visited by translation. A selected `nocont` rule rewinds and replays its word without
+contractions. Backward lookbehind tests run in source order against borrowed source
+slices. Multipass candidates use initial literal length and definition order.
+Forward output positions are derived from the final composed input mapping, as in C.
+The YAML runner distinguishes C's cursor calculation with and without `outputPos`.
+It uses owned events from the Rust libyaml port, preserving C's accepted flow
+indentation and repeated keys. YAML files supply their own include directory
+without changing process-global search paths. Patterns with arbitrary cursor
+rewinds use a scalar-aware cursor program; ordinary patterns retain the NFA.
+The corpus script generates Dutch tables with m4 -G into a build directory.
+
 How louis-rs turns a liblouis table and some text into braille (or braille into text): the
 concepts, how they fit together, and where new logic belongs. The *why* behind individual
 decisions is in the [ADRs](adr/README.org); this is the map they hang on. The doc comments
@@ -99,6 +112,16 @@ reaches into it or joins onto it (`SpaceBeforeCursorWord`).
    consumed. If nothing matches, the character's own definition applies, and failing that
    the `undefined` rule or an escape spelling out the character's code.
 
+A `context` rule that consumes no input runs at most once at that position:
+after it, no `context` rule is eligible until input advances, including a rule
+whose variable guard the action just enabled. Ordinary character and trie
+rules still compete. This follows liblouis's `posIncremented` rule and prevents
+alternative indicator rules from writing several indicators for one letter.
+Forward, the best rule from the literal-character chains is chosen first.
+If it is a `context`, it runs directly; otherwise a context with no leading
+literal may override it. A variable-only mode reset therefore cannot pre-empt
+a consuming literal context that continues the mode.
+
 **After the loop**, the **rewriters** (`indication.rs`, `Rewriters`) rewrite the chosen
 translations where the result depends on which rule was chosen: the `nocontractsign` and
 letter sign in front of a `contraction` applied, the letter sign taken back off in front
@@ -110,6 +133,8 @@ of an `endnum` and the spaces between two `largesign`s (forward), and the capita
 `correct` and `pass2` to `pass4` (`table/multipass.rs`) run the same loop with less: their
 rules are all context patterns over the output of the previous stage, chosen by the same
 `Rank`, with no indicators, constrainers or rewriters.
+After a rule that consumes nothing, the next input character is copied and
+the position advances before another pass rule can run, as in liblouis.
 
 ## Concepts
 
@@ -202,6 +227,12 @@ on `Rank` the details. `IndicationOrder` is the same kind of key for indications
 **Effects, environment.** The variables a `context` or multipass rule sets (`#1=0`,
 `#1+`, `#1-`) and tests (`#1=3`, `#1<3`, ...), carried along one stage's loop. A
 variable that was never set is 0.
+
+In this local source, backward contexts without a leading literal are selected
+once after an ordinary replacement, including at EOF, in definition order.
+Mode indicators and join rules skip that check, as in C backTranslateString.
+Backward negated attributes consume a matching prefix shorter than their
+minimum, then succeed without consuming the mismatching cell.
 
 **Scanners.** Small helpers that look further than the neighbouring character. The trie
 consults `BegWordScanner` and `EndWordScanner` (backward word boundaries) and

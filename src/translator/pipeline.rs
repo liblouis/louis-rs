@@ -2,8 +2,7 @@ use crate::{
     Direction, Emphasis,
     parser::{AnchoredRule, HasDirection, Rule},
     translator::{
-        CompileError, CompileErrorKind, PositionMap, ResolvedTranslation, TranslationOptions,
-        TranslationStage,
+        CompileError, PositionMap, ResolvedTranslation, TranslationOptions, TranslationStage,
         indication::emphasis::backward_emphasis,
         table::{
             TableContext, display::DisplayTable, multipass::MultipassTable, primary::PrimaryTable,
@@ -45,21 +44,15 @@ pub struct TranslationPipeline {
     direction: Direction,
     /// The `emphclass` names, in the order the rules declare them
     emphasis_classes: Vec<String>,
+    table_display: DisplayTable,
 }
 
 impl TranslationPipeline {
     pub fn compile(rules: &[AnchoredRule], direction: Direction) -> Result<Self, CompileError> {
+        let table_display = DisplayTable::compile(rules, direction);
         let ctx = TableContext::compile(rules)?;
-        // A base character has to be defined, but a definition for the other direction
-        // (`noback`, `nofor`) is enough. So check against all rules, before they are
-        // filtered by direction.
-        for rule in rules {
-            if let Rule::Base { derived, base, .. } = rule.rule
-                && ctx.character_definitions().get(&base).is_none()
-            {
-                return Err(CompileErrorKind::BaseCharacterNotDefined { base, derived }.at(rule));
-            }
-        }
+        // C accepts a base whose character has no definition. It contributes
+        // attributes, but cannot supply translation cells until defined.
         let mut steps = Vec::new();
 
         // ignore rules that aren't meant for the given direction
@@ -137,11 +130,19 @@ impl TranslationPipeline {
             steps,
             direction,
             emphasis_classes,
+            table_display,
         })
     }
 
     pub fn emphasis_classes(&self) -> &[String] {
         &self.emphasis_classes
+    }
+
+    /// Use the display mappings from the translation tables, as C does when
+    /// no separate display table and no dotsIO mode is supplied.
+    pub fn with_table_display(self) -> Self {
+        let display = self.table_display.clone();
+        self.with_display(display)
     }
 
     /// Add `display` as the outermost stage, mapping the braille side of the pipeline.
@@ -224,6 +225,18 @@ impl TranslationPipeline {
         input: &str,
         options: &TranslationOptions,
     ) -> (String, PositionMap, Option<Emphasis>) {
+        let (output, positions, emphasis, _) = self.translate_with_cursor(input, options, true);
+        (output, positions, emphasis)
+    }
+
+    /// C computes the cursor from outputPos when the caller requests it;
+    /// otherwise it retains its separate cursor update across passes.
+    pub fn translate_with_cursor(
+        &self,
+        input: &str,
+        options: &TranslationOptions,
+        output_positions_requested: bool,
+    ) -> (String, PositionMap, Option<Emphasis>, Option<usize>) {
         let stages = self.trace_with_options(input, options);
         let output = stages.last().map_or_else(
             || input.to_string(),
@@ -231,7 +244,48 @@ impl TranslationPipeline {
         );
         let positions = PositionMap::from_trace(input.chars().count(), &stages, self.direction);
         let emphasis = self.output_emphasis(&stages);
-        (output, positions, emphasis)
+        let cursor = options.cursor_position().map(|cursor| {
+            if output_positions_requested {
+                positions.cursor(cursor)
+            } else {
+                self.direct_cursor(&stages, cursor)
+            }
+        });
+        (output, positions, emphasis, cursor)
+    }
+
+    fn direct_cursor(&self, stages: &[Vec<ResolvedTranslation>], mut cursor: usize) -> usize {
+        let mut mapped = false;
+        for (step, translations) in self.steps.iter().zip(stages) {
+            if matches!(step, Transformation::Display(_)) {
+                continue;
+            }
+            let input_len: usize = translations.iter().map(ResolvedTranslation::length).sum();
+            let (mut input, mut output) = (0usize, 0usize);
+            for t in translations {
+                let length = t.length();
+                let written = t.output().chars().count();
+                if t.computer_braille_cursor() {
+                    if cursor == input {
+                        cursor = output;
+                    }
+                } else if !mapped
+                    && (matches!(step, Transformation::Primary(_))
+                        || (t.rule().is_some() && t.input() != t.output()))
+                {
+                    if (input..input + length).contains(&cursor) {
+                        cursor = output;
+                        mapped = true;
+                    } else if cursor == input_len && cursor == input + length {
+                        cursor = output + written / 2 + 1;
+                        mapped = true;
+                    }
+                }
+                input += length;
+                output += written;
+            }
+        }
+        cursor
     }
 
     /// Backward, the emphasis that the indicators chosen in the main stage give the output.
@@ -264,6 +318,39 @@ mod tests {
 
     fn parse_rule(source: &str) -> AnchoredRule {
         RuleParser::new(source).rule().unwrap().into()
+    }
+
+    #[test]
+    fn copying_a_multipass_capture_keeps_individual_positions() {
+        let rules = [
+            parse_rule("letter a 1"),
+            parse_rule("letter b 12"),
+            parse_rule("noback pass2 @1-12 #1=1*"),
+        ];
+        let pipeline = TranslationPipeline::compile(&rules, Direction::Forward).unwrap();
+        let (_, positions, _) =
+            pipeline.translate_with_options("ab", &TranslationOptions::default());
+        assert_eq!(positions.output_positions(), [0, 1]);
+        assert_eq!(positions.input_positions(), [0, 1]);
+    }
+
+    #[test]
+    fn cursor_without_output_positions_retains_its_separate_state_across_passes() {
+        let rules = [
+            parse_rule("letter a 1"),
+            parse_rule("letter b 12"),
+            parse_rule("noback pass2 @1 @1-1"),
+        ];
+        let pipeline = TranslationPipeline::compile(&rules, Direction::Forward).unwrap();
+        let options = TranslationOptions::default().with_cursor_position(1);
+        assert_eq!(
+            pipeline.translate_with_cursor("ab", &options, false).3,
+            Some(1)
+        );
+        assert_eq!(
+            pipeline.translate_with_cursor("ab", &options, true).3,
+            Some(2)
+        );
     }
 
     #[test]

@@ -144,7 +144,7 @@ fn is_end(t: &ResolvedTranslation) -> bool {
     )
 }
 
-// ── Builder ─────────────────────────────────────────────────────────────────
+// -- Builder -----------------------------------------------------------------
 
 /// Builder for [`Indicator`].
 #[derive(Debug)]
@@ -246,7 +246,7 @@ impl IndicatorBuilder {
     }
 }
 
-// ── Indicator ────────────────────────────────────────────────────────────────
+// -- Indicator ----------------------------------------------------------------
 
 /// Compiled emphasis indicator for one or more emphasis classes.
 #[derive(Debug, Clone)]
@@ -312,11 +312,6 @@ pub fn backward_emphasis(translations: &[ResolvedTranslation]) -> Emphasis {
             }
             _ => (),
         }
-        // a space ends a word's emphasis. liblouis only ends it after writing the space,
-        // which so gets the emphasis of the word before it; louis-rs doesn't do that
-        if matches!(translation.rule(), Some(Rule::Space { .. })) {
-            word.clear();
-        }
         let written = translation.output().chars().count();
         if written > 0 {
             for class in &(&phrase | &word) | &next {
@@ -325,6 +320,10 @@ pub fn backward_emphasis(translations: &[ResolvedTranslation]) -> Emphasis {
             next.clear();
         }
         position += written;
+        // C closes word emphasis after writing its terminating space.
+        if matches!(translation.rule(), Some(Rule::Space { .. })) {
+            word.clear();
+        }
     }
     spans.into_iter().collect()
 }

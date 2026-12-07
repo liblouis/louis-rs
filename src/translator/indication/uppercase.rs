@@ -359,14 +359,14 @@ mod tests {
         builder.endcaps("⠄", &rule("endcaps 3"));
         let indicator = builder.build(&ctx()).unwrap();
 
-        // "ABc": partial word, run "AB" ends mid-word before lowercase 'c' -> begcaps/endcaps,
+        // "ABc": partial word, run "AB" ends mid-word before lowercase 'c' to begcaps/endcaps,
         // closing unconditionally right before 'c'.
         assert_eq!(
             pairs(&indicator.precompute("ABc")),
             vec![(0, "⠠⠠".to_string()), (2, "⠄".to_string())]
         );
 
-        // "aBC ": partial word, run "BC" ends at the space -> begcaps/endcaps still closes
+        // "aBC ": partial word, run "BC" ends at the space to begcaps/endcaps still closes
         // explicitly (unlike endcapsword, which would stay silent here).
         assert_eq!(
             pairs(&indicator.precompute("aBC ")),
@@ -406,7 +406,7 @@ mod tests {
         builder.lencapsphrase(2);
         let indicator = builder.build(&ctx()).unwrap();
 
-        // Two consecutive whole-uppercase words -> one begcaps/endcaps span, not two
+        // Two consecutive whole-uppercase words to one begcaps/endcaps span, not two
         // begcapsword markers.
         assert_eq!(
             pairs(&indicator.precompute("ABC DEF")),
@@ -449,7 +449,7 @@ mod tests {
 
         // Two words: below lencapsphrase, which also gates begcaps here (mirrors
         // liblouis capitalization.yaml, where lencapsphrase gates begcaps even though
-        // begcapsphrase is what actually reaches the threshold below) -> per-word.
+        // begcapsphrase is what actually reaches the threshold below) to per-word.
         assert_eq!(
             pairs(&indicator.precompute("AB CD")),
             vec![(0, "⠠".to_string()), (3, "⠠".to_string())]

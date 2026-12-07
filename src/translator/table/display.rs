@@ -9,13 +9,13 @@ use std::collections::HashMap;
 
 use crate::{
     Direction,
-    parser::{AnchoredRule, BrailleChar, HasDirection, Rule},
+    parser::{AnchoredRule, BrailleChar, Rule},
     translator::{ResolvedTranslation, TranslationStage},
 };
 
 /// What one braille cell is shown as, and the `display` rule that says so.
 ///
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct DisplayMapping {
     to: char,
     // FIXME: unboxed AnchoredRule inflates the HashMap value, measured slower than the
@@ -25,7 +25,7 @@ struct DisplayMapping {
     origin: AnchoredRule,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DisplayTable {
     mappings: HashMap<char, DisplayMapping>,
 }
@@ -45,19 +45,49 @@ impl DisplayTable {
 
     pub fn compile(rules: &[AnchoredRule], direction: Direction) -> DisplayTable {
         let mut mappings = HashMap::new();
-        let rules: Vec<_> = rules.iter().filter(|r| r.is_direction(direction)).collect();
-
-        // a display table only takes the `display` rules
         for rule in rules {
-            if let Rule::Display {
-                character, dots, ..
-            } = &rule.rule
-            {
-                let braille = dots.to_unicode();
+            // C compiles display mappings from single-cell character definitions
+            // as well as display opcodes, independently of nofor/noback.
+            let definition = match &rule.rule {
+                Rule::Display {
+                    character, dots, ..
+                } => Some((*character, dots.to_unicode())),
+                Rule::Space {
+                    character, dots, ..
+                }
+                | Rule::Punctuation {
+                    character, dots, ..
+                }
+                | Rule::Digit {
+                    character, dots, ..
+                }
+                | Rule::Litdigit {
+                    character, dots, ..
+                }
+                | Rule::Letter {
+                    character, dots, ..
+                }
+                | Rule::Uppercase {
+                    character, dots, ..
+                }
+                | Rule::Lowercase {
+                    character, dots, ..
+                }
+                | Rule::Sign {
+                    character, dots, ..
+                }
+                | Rule::Math {
+                    character, dots, ..
+                } if dots.len() == 1 => {
+                    Some((*character, dots.iter().next().unwrap().to_unicode()))
+                }
+                _ => None,
+            };
+            if let Some((character, braille)) = definition {
                 // swap `from` and `to` for backwards translation
                 let (from, to) = match direction {
-                    Direction::Forward => (braille, *character),
-                    Direction::Backward => (*character, braille),
+                    Direction::Forward => (braille, character),
+                    Direction::Backward => (character, braille),
                 };
                 let mapping = DisplayMapping {
                     to,

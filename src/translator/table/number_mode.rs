@@ -11,6 +11,7 @@ use crate::{
 /// in a number, and the characters a number goes on across.
 #[derive(Debug)]
 pub struct NumberMode {
+    nonumsign: Option<ResolvedTranslation>,
     /// The `litdigit` reading of a cell, which it has only in a number: six-dot literary
     /// codes reuse the letter cells a-j for the digits
     digits: HashMap<char, ResolvedTranslation>,
@@ -19,6 +20,13 @@ pub struct NumberMode {
 }
 
 impl NumberMode {
+    /// An explicit number terminator is still an indicator in numeric mode
+    /// when its cells also define a letter (German's apostrophe, for example).
+    pub fn terminator(&self, input: &str) -> Option<&ResolvedTranslation> {
+        self.nonumsign
+            .as_ref()
+            .filter(|t| input.starts_with(&t.input()))
+    }
     /// The digit `cell` is read as in a number
     pub fn digit(&self, cell: char) -> Option<&ResolvedTranslation> {
         self.digits.get(&cell)
@@ -61,11 +69,23 @@ impl NumberMode {
 /// A builder for [`NumberMode`]
 #[derive(Debug, Default)]
 pub struct NumberModeBuilder {
+    nonumsign: Option<ResolvedTranslation>,
     digits: HashMap<char, ResolvedTranslation>,
     numeric_mode_chars: HashSet<char>,
 }
 
 impl NumberModeBuilder {
+    pub fn nonumsign(&mut self, dots: &str, rule: &AnchoredRule) {
+        self.nonumsign.get_or_insert_with(|| {
+            ResolvedTranslation::new(
+                dots,
+                "",
+                dots.chars().count(),
+                TranslationStage::Main,
+                rule.clone(),
+            )
+        });
+    }
     /// A `litdigit` rule. A digit is always a single cell; a rule where that doesn't hold
     /// is skipped, as `CharacterClasses::insert_dots` does.
     pub fn litdigit(&mut self, character: char, dots: &BrailleChars, rule: &AnchoredRule) {
@@ -93,6 +113,7 @@ impl NumberModeBuilder {
 
     pub fn build(self) -> NumberMode {
         NumberMode {
+            nonumsign: self.nonumsign,
             digits: self.digits,
             numeric_mode_chars: self.numeric_mode_chars,
         }

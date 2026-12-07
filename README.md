@@ -32,76 +32,100 @@ liblouis's YAML tests and finds tables by their metadata; see `louis help`.
 
 -   a hand-rolled parser and a two-pass compiler for liblouis tables
 -   a virtual-machine regexp engine behind the `match` and `context` opcodes, and
-    a trie for everything else
+```text
+a trie for everything else
+```
 -   hyphenation straight from liblouis's `.dic` files, with no external crate and
-    no build step
+```text
+no build step
+```
 
 ## Documentation
 
 -   [doc/Architecture.md](doc/Architecture.md) — the concepts and how a
-    translation goes through them
+```text
+translation goes through them
+```
 -   [doc/Liblouis_Parity.md](doc/Liblouis_Parity.md) — how close louis-rs is to
-    liblouis, and where the remaining failures are
+```text
+liblouis, and where the remaining failures are
+```
 -   [doc/Differences_From_Liblouis.md](doc/Differences_From_Liblouis.md) — where
-    louis-rs deliberately does something other than what liblouis does, notably
-    table lookup and display tables
+```text
+louis-rs deliberately does something other than what liblouis does, notably
+table lookup and display tables
+```
 -   [doc/adr/](doc/adr/README.org) — why the design is the way it is, one
-    architecture decision record per file
+```text
+architecture decision record per file
+```
 
 ## Build and try louis-rs
 
 You need the [Rust tool chain](https://www.rust-lang.org/). Then:
 
-    $ cargo install louis-cli
+```text
+$ cargo install louis-cli
+```
 
 This installs the `louis` command. The library itself is the `louis-rs`
 crate.
 
 Point `LOUIS_TABLE_PATH` at a set of tables and translate something:
 
-    $ export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
-    $ louis translate de-comp6.utb
-    > Guten Tag
-    ⠈⠛⠥⠞⠑⠝⠀⠈⠞⠁⠛
+```text
+$ export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
+$ louis translate de-comp6.utb
+> Guten Tag
+⠈⠛⠥⠞⠑⠝⠀⠈⠞⠁⠛
+```
 
 `trace` shows which rule produced each cell, and in which stage of the pipeline:
 
-    $ louis trace en-us-g2.ctb
-    > It's about the blind
-    ⠠⠭⠄⠎⠀⠁⠃⠀⠮⠀⠃⠇
-    ┌───┬───────┬─────┬─────────────────┬───────┐
-    │   │ From  │ To  │ Rule            │ Stage │
-    ├───┼───────┼─────┼─────────────────┼───────┤
-    │ 1 │       │ ⠠   │ capsletter ⠠    │ Main  │
-    │ 2 │ it's  │ ⠭⠄⠎ │ word it's ⠭⠄⠎   │ Main  │
-    │ 3 │       │ ⠀   │ space   ⠀       │ Main  │
-    │ 4 │ about │ ⠁⠃  │ word about ⠁⠃   │ Main  │
-    │ 5 │       │ ⠀   │ space   ⠀       │ Main  │
-    │ 6 │ the   │ ⠮   │ largesign the ⠮ │ Main  │
-    │ 7 │       │ ⠀   │ space   ⠀       │ Main  │
-    │ 8 │ blind │ ⠃⠇  │ word blind ⠃⠇   │ Main  │
-    └───┴───────┴─────┴─────────────────┴───────┘
+```text
+$ louis trace en-us-g2.ctb
+> It's about the blind
+⠠⠭⠄⠎⠀⠁⠃⠀⠮⠀⠃⠇
+┌───┬───────┬─────┬─────────────────┬───────┐
+│   │ From  │ To  │ Rule            │ Stage │
+├───┼───────┼─────┼─────────────────┼───────┤
+│ 1 │       │ ⠠   │ capsletter ⠠    │ Main  │
+│ 2 │ it's  │ ⠭⠄⠎ │ word it's ⠭⠄⠎   │ Main  │
+│ 3 │       │ ⠀   │ space   ⠀       │ Main  │
+│ 4 │ about │ ⠁⠃  │ word about ⠁⠃   │ Main  │
+│ 5 │       │ ⠀   │ space   ⠀       │ Main  │
+│ 6 │ the   │ ⠮   │ largesign the ⠮ │ Main  │
+│ 7 │       │ ⠀   │ space   ⠀       │ Main  │
+│ 8 │ blind │ ⠃⠇  │ word blind ⠃⠇   │ Main  │
+└───┴───────┴─────┴─────────────────┴───────┘
+```
 
 `check` runs liblouis's YAML test suites:
 
-    $ louis check --summary ~/src/liblouis/tests/braille-specs/de-de-comp8.yaml
-    ┌──────────────────┬───────┬───────────┬──────────┬──────────┬────────────┬────────────┐
-    │ YAML File        │ Tests │ Successes │ Failures │ Expected │ Unexpected │ Position   │
-    │                  │       │           │          │ Failures │ Successes  │ Mismatches │
-    ├──────────────────┼───────┼───────────┼──────────┼──────────┼────────────┼────────────┤
-    │ de-de-comp8.yaml │ 8     │ 100.0%    │ 0.0%     │ 0.0%     │ 0.0%       │ 0          │
-    ┌──────────────────┌───────┌───────────┌──────────┌──────────┌────────────┌────────────┐
-    │ Total            │ 8     │ 100.0%    │ 0.0%     │ 0.0%     │ 0.0%       │ 0          │
-    └──────────────────└───────└───────────└──────────└──────────└────────────└────────────┘
+```text
+$ louis check --summary ~/src/liblouis/tests/braille-specs/de-de-comp8.yaml
+┌──────────────────┬───────┬───────────┬──────────┬──────────┬────────────┬────────────┐
+│ YAML File        │ Tests │ Successes │ Failures │ Expected │ Unexpected │ Position   │
+│                  │       │           │          │ Failures │ Successes  │ Mismatches │
+├──────────────────┼───────┼───────────┼──────────┼──────────┼────────────┼────────────┤
+│ de-de-comp8.yaml │ 8     │ 100.0%    │ 0.0%     │ 0.0%     │ 0.0%       │ 0          │
+┌──────────────────┌───────┌───────────┌──────────┌──────────┌────────────┌────────────┐
+│ Total            │ 8     │ 100.0%    │ 0.0%     │ 0.0%     │ 0.0%       │ 0          │
+└──────────────────└───────└───────────└──────────└──────────└────────────└────────────┘
+```
 
 and `query` finds tables by their metadata:
 
-    $ louis query language:de contraction:full
-    ["[...]/liblouis/tables/de-g2-detailed.ctb", "[...]/liblouis/tables/de-g2.ctb"]
+```text
+$ louis query language:de contraction:full
+["[...]/liblouis/tables/de-g2-detailed.ctb", "[...]/liblouis/tables/de-g2.ctb"]
+```
 
 ### As a library
 
-    $ cargo add louis-rs
+```text
+$ cargo add louis-rs
+```
 
 ```rust
 use louis::{Direction, Translator};

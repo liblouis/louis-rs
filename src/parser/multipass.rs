@@ -135,10 +135,25 @@ impl<'a> Scanner<'a> {
                 None => return Err(ParseError::InvalidUnicodeLiteral { found: s }),
             }
         }
-        u32::from_str_radix(&s, 16)
-            .ok()
-            .and_then(char::from_u32)
-            .ok_or(ParseError::InvalidUnicodeLiteral { found: s })
+        if let Ok(value) = u32::from_str_radix(&s, 16) {
+            if let Some(character) = char::from_u32(value) {
+                return Ok(character);
+            }
+            if len == 4 && (0xD800..=0xDBFF).contains(&value) {
+                let mut next = self.0.clone();
+                if next.next() == Some('\\') && next.next() == Some('x') {
+                    let low: String = next.by_ref().take(4).collect();
+                    if low.len() == 4
+                        && let Ok(low) = u16::from_str_radix(&low, 16)
+                        && let Some(Ok(character)) = char::decode_utf16([value as u16, low]).next()
+                    {
+                        self.0 = next;
+                        return Ok(character);
+                    }
+                }
+            }
+        }
+        Err(ParseError::InvalidUnicodeLiteral { found: s })
     }
 }
 

@@ -175,6 +175,27 @@ impl PrecomputedIndications {
         self.indications.get(pos).cloned().unwrap_or_default()
     }
 
+    /// C inserts capitals starts again when a zero-width context re-enters
+    /// the same input position. End indicators and emphasis are not repeated.
+    pub fn capitals_start_at(&self, pos: usize) -> impl Iterator<Item = ResolvedTranslation> + '_ {
+        self.indications
+            .get(pos)
+            .into_iter()
+            .flatten()
+            .filter(|t| {
+                matches!(
+                    t.rule(),
+                    Some(
+                        Rule::Capsletter { .. }
+                            | Rule::Begcapsword { .. }
+                            | Rule::Begcapsphrase { .. }
+                            | Rule::Begcaps { .. }
+                    )
+                )
+            })
+            .cloned()
+    }
+
     /// Whether an indicator falls on any position in `range`
     pub fn any_in(&self, range: Range<usize>) -> bool {
         self.indications
@@ -197,11 +218,44 @@ impl Indicators {
         Indicators(indicators)
     }
 
+    #[cfg(test)]
     pub fn precompute(&self, input: &str, spans: &[EmphasisSpan]) -> PrecomputedIndications {
+        self.precompute_with_numeric(input, spans, true)
+    }
+
+    pub fn precompute_without_numeric(
+        &self,
+        input: &str,
+        spans: &[EmphasisSpan],
+    ) -> PrecomputedIndications {
+        self.precompute_with_numeric(input, spans, false)
+    }
+
+    pub fn numeric_at(
+        &self,
+        chars: &[char],
+        pos: usize,
+        active: &mut bool,
+        previous: Option<&Rule>,
+        current: Option<&Rule>,
+    ) -> Option<ResolvedTranslation> {
+        self.0.iter().find_map(|indicator| match indicator {
+            Indicator::Numeric(i) => i.at(chars, pos, active, previous, current),
+            _ => None,
+        })
+    }
+
+    fn precompute_with_numeric(
+        &self,
+        input: &str,
+        spans: &[EmphasisSpan],
+        include_numeric: bool,
+    ) -> PrecomputedIndications {
         let n = input.chars().count();
         let mut ordered: Vec<(usize, IndicationOrder, ResolvedTranslation)> = self
             .0
             .iter()
+            .filter(|indicator| include_numeric || !matches!(indicator, Indicator::Numeric(_)))
             .flat_map(|indicator| indicator.precompute(input, spans))
             .collect();
         // stable, so an equal key keeps the order in which the indicator gave them
