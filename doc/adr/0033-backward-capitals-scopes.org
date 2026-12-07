@@ -1,0 +1,142 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* DRAFT ADR-0033: Back-translated capitals as scopes of the indicators applied
+- Deciders :: CE
+- Date :: [2026-12-07 Mon]
+
+Technical Story: the audit in [[file:0030-license.org][ADR-0030]], which found
+~BackwardCaps::apply~ partly translated from liblouis.
+
+** Context and Problem Statement
+
+Back-translating, a capital indicator says which of the characters
+written after it are uppercase. ~BackwardCaps~
+(~src/translator/indication/uppercase.rs~) decides that once the rules
+are chosen, as a rewriter over the translations: capitals change no
+rule's choice. In that respect it already does what [[file:0032-backward-number-mode.org][ADR-0032]] did for
+number mode: it works from the rules applied, not from the cells.
+
+Its shape is the problem. ~apply~ walks the translations with a state
+machine whose states and transitions follow liblouis's translation
+loop: ~CapsWord::Off~, ~Started~ and ~Running~ are the values of
+~allUpper~, ~next_upper~ and ~passage~ are ~nextUpper~ and
+~allUpperPhrase~, the check before each rule and the loop within one
+rule's output follow ~lou_backTranslateString.c~. The audit of
+2026-12-03 found this the one part of louis-rs that is partly
+translated from the C, and a change of licence has to wait for it to be
+rewritten ([[file:0030-license.org][ADR-0030]]).
+
+There is a second reason. The state machine encodes when liblouis
+checks what (at rule boundaries, then within one rule's output), not
+what an indicator means. Its rules can only be explained by pointing at
+the C, as its comment does ("liblouis checks the last character written
+before each rule").
+
+How should back-translation decide which characters are uppercase,
+in a form that follows from what the indicators mean?
+
+** Decision Drivers
+
+- The same output as liblouis where it follows from the table
+  ([[file:0018-parity-or-migration-path.org][ADR-0018]]), measured on the backward tests of the YAML suite.
+- Derived from the manual's definitions of the capitals opcodes and from
+  the YAML tests, not from the C. The implementation is written without
+  the C sources open.
+- A function of the translations chosen, with no state carried through
+  a loop ([[file:0032-backward-number-mode.org][ADR-0032]], ~NumberMode::in_number~).
+- The vocabulary of forward indication: letters, words and passages
+  ([[file:0031-indication-runs.org][ADR-0031]]).
+- No change to forward translation, and no measurable slowdown.
+
+** Considered Options
+
+1. *Keep the state machine* and reword its comments.
+2. *Scopes over the text written.* Each indicator applied opens a scope
+   over the text written after it; the characters inside any scope are
+   uppercased. A scope is found by searching forward from its
+   indicator, independently of every other scope.
+3. *Run the forward engine backward.* Reconstruct the marks of
+   ~tiers.rs~ (runs, words, passages) from the indicators applied and
+   derive the capitals from them.
+
+** Decision Outcome
+
+Proposed: option 2. Option 1 leaves the code as the audit found it.
+Option 3 couples back-translation to the forward engine, whose job is
+the opposite one (choosing indicators from capitals), for no gain in
+what is decided.
+
+*** Shape
+
+The text written is the concatenation of the translations' outputs.
+An indicator writes nothing, so each indicator applied is a point in
+that text: the offset of the first character written after it. From
+these points, with the definitions in the manual
+(~doc/liblouis.texi~, ~capsletter~, ~begcapsword~, ~endcapsword~,
+~capsmodechars~, ~begcaps~, ~endcaps~):
+
+- *Letter*: a ~capsletter~ (or a ~multind~ with one) at offset /o/
+  covers the one character at /o/.
+- *Word*: a ~begcapsword~ at /o/ covers from /o/ to the first character
+  that ends the word: a space, or, once a letter has been written in
+  the scope, a character that is neither a letter nor in
+  ~capsmodechars~ ("automatically terminated by the first character
+  that is not a letter"). An ~endcapsword~ or ~capsletter~ applied
+  before that ends it at its own point. A non-letter before the first
+  letter does not end it: UEB ⠠⠠⠤⠏⠁⠝⠽ is "-PANY".
+- *Passage*: a ~begcaps~ or ~begcapsphrase~ at /o/ covers from /o/ to
+  the next ~endcaps~ or ~endcapsphrase~. An ~endcapsphrase~ ~before~
+  comes before the passage's last word, so a word scope starts at its
+  point. The escape of an undefined cell, which has no rule, is not
+  uppercased.
+
+~BackwardCaps~ keeps its builder and the ~base uppercase~ map. ~apply~
+becomes: collect the indicator points, compute the scopes as ranges
+of offsets (~fn scopes(&self, &[ResolvedTranslation]) ->
+Vec<Range<usize>>~), and uppercase the characters in their union. Each
+scope is a search with ~position~ from its point; there is no state
+that one translation hands to the next. ~CapsWord~ goes.
+
+~BackwardCapsPassageConstrainer~, which marks where a passage may end
+for the choice of rules, is unchanged; it works on the cells and was
+not part of the audit's finding.
+
+*** Open questions for the prototype
+
+- *A word ending within one rule's output right after the indicator.*
+  The state machine moves from ~Started~ to ~Running~ only at the next
+  rule, so a rule that writes a letter and then a non-letter straight
+  after ~begcapsword~ is uppercased whole. The scope ends at the
+  non-letter. Which of the two the YAML tests expect, and whether a
+  difference follows from the table (~capsmodechars~) or from when
+  liblouis happens to check, is for the prototype to measure. A
+  difference that follows only from the order of checks in liblouis is
+  a candidate for a deliberate deviation under [[file:0018-parity-or-migration-path.org][ADR-0018]].
+- *Results*: the backward tests of the YAML suite, before and after,
+  each difference explained.
+- *Cost*: the scopes are computed once per translation, over its
+  output; expected to be lost in the noise.
+
+*** Positive Consequences
+
+- Removes the one block the audit of [[file:0030-license.org][ADR-0030]] found partly
+  translated.
+- Each rule of the code is a sentence of the manual, and can be
+  explained without the C.
+- Each scope can be tested on its own, from a list of translations.
+
+*** Negative Consequences
+
+- Where the state machine's results come from the order of liblouis's
+  checks rather than from the manual, the output may change; each such
+  case needs a decision.
+
+** Links
+
+- [[file:0030-license.org][ADR-0030]]: the audit and the licence question
+- [[file:0032-backward-number-mode.org][ADR-0032]]: back-translated number mode from the rules applied
+- [[file:0031-indication-runs.org][ADR-0031]]: letters, words and passages in forward indication
+- ~src/translator/indication/uppercase.rs~: ~BackwardCaps~
+- liblouis manual (~doc/liblouis.texi~): the capitals opcodes
