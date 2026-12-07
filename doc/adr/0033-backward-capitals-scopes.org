@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0033: Back-translated capitals as scopes of the indicators applied
+* ACCEPTED ADR-0033: Back-translated capitals as scopes of the indicators applied
 - Deciders :: CE
 - Date :: [2026-12-07 Mon]
 
@@ -63,7 +63,7 @@ in a form that follows from what the indicators mean?
 
 ** Decision Outcome
 
-Proposed: option 2. Option 1 leaves the code as the audit found it.
+Chosen option: 2. Option 1 leaves the code as the audit found it.
 Option 3 couples back-translation to the forward engine, whose job is
 the opposite one (choosing indicators from capitals), for no gain in
 what is decided.
@@ -106,10 +106,10 @@ which ~NumberMode~ uses for ~numsign~ too.
 for the choice of rules, is unchanged; it works on the cells and was
 not part of the audit's finding.
 
-*** Prototype
+*** Implementation
 
-Prototyped on top of ded7d70, written from the manual and the existing
-documentation without the C sources open. It answers the questions
+Implemented in 573e56e, written from the manual and the existing
+documentation without the C sources open, which answers the questions
 this ADR had left open:
 
 - *Results*: no difference in the YAML suite. Every test gives the
