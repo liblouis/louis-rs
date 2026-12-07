@@ -323,8 +323,11 @@ of ~louis_translator_new~.
   implemented ~TableProvider~ itself it would depend on ~louis-rs~, and
   since a new 0.x minor of ~louis-rs~ is outside ~^0.x~, every library
   minor would need a table release. If ~louis-rs~ depended on
-  ~louis-tables~ behind a feature, every table release would need a
-  library release. After ~louis-rs~ 1.0 the first cost mostly goes away,
+  ~louis-tables~ behind a feature, a caret requirement such as ~"3"~
+  would let ~cargo update~ pull a table release into an older
+  ~louis-rs~ that cannot read its tables, and only an exact
+  requirement, which makes every table release a library release,
+  would prevent that. After ~louis-rs~ 1.0 the first cost mostly goes away,
   but not the direction: the tables are data that ~louis-rs~ reads, and
   depending on its API would pull the engine into anything that only
   wants the texts, such as a table checker. What ties the two crates is
@@ -538,7 +541,9 @@ of its own.
 
 - Good, because the tables release on their own schedule, before and
   after liblouis is retired.
-- Good, because the library crate stays code only.
+- Good, because the library crate stays code only, under the code's
+  licence. Only an application that adds ~louis-tables~ takes on the
+  tables' licences.
 - Bad, because the user adds two dependencies and the one line of glue
   between them.
 
@@ -547,8 +552,18 @@ of its own.
 - Good, because it is one dependency for the user.
 - Bad, because every table change becomes a library release, and the
   library's semver says nothing about table contents.
+- Good, because the tables and the parser that reads them are
+  released together and always match.
 - Bad, because the ~.crate~ grows by about 3.5 MB for users who never
-  turn the feature on.
+  turn the feature on (2.85 MB, measured with a prototype).
+- Bad, because Cargo has one licence per crate, not per feature. With
+  the ten LGPL-3.0-or-later tables in the package, ~louis-rs~ declares
+  ~LGPL-2.1-or-later AND LGPL-3.0-or-later~ for every user, including
+  those who never turn the feature on, and a policy that excludes
+  LGPL-3.0 (with ~cargo-deny~, say) excludes ~louis-rs~. Relicensing
+  those tables is not an option, and leaving them out drops Estonian,
+  Icelandic and Serbian, Spanish grade 0 and Portuguese grade 2. This
+  is what decides against the option.
 
 *** No distribution
 
