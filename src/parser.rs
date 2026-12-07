@@ -1173,6 +1173,24 @@ impl HasNocross for Rule {
 }
 
 impl Rule {
+    /// Whether this is the indicator `opcode`, alone or in a `multind`. Covers the
+    /// capitals indicators and `numsign`; any other `opcode` only through a `multind`.
+    pub fn is_indicator(&self, opcode: &str) -> bool {
+        let name = match self {
+            Rule::Capsletter { .. } => "capsletter",
+            Rule::Begcapsword { .. } => "begcapsword",
+            Rule::Endcapsword { .. } => "endcapsword",
+            Rule::Begcaps { .. } => "begcaps",
+            Rule::Endcaps { .. } => "endcaps",
+            Rule::Begcapsphrase { .. } => "begcapsphrase",
+            Rule::Endcapsphrase { .. } => "endcapsphrase",
+            Rule::Numsign { .. } => "numsign",
+            Rule::Multind { names, .. } => return names.iter().any(|n| n == opcode),
+            _ => return false,
+        };
+        name == opcode
+    }
+
     /// How many characters of a pass or `correct` test are spelled out literally rather than
     /// given by a class, see [`Test::literal_count`](multipass::Test::literal_count); 0 for
     /// every other rule.

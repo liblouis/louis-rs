@@ -101,9 +101,9 @@ impl NumberModeBuilder {
 
 fn starts_number(t: &ResolvedTranslation) -> bool {
     match t.rule() {
-        Some(Rule::Numsign { .. } | Rule::Begnum { .. }) => true,
-        Some(Rule::Multind { names, .. }) => names.iter().any(|n| n == "numsign"),
-        _ => false,
+        Some(Rule::Begnum { .. }) => true,
+        Some(rule) => rule.is_indicator("numsign"),
+        None => false,
     }
 }
 

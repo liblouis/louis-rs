@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* DRAFT ADR-0033: Back-translated capitals as scopes of the indicators applied
+* PROPOSED ADR-0033: Back-translated capitals as scopes of the indicators applied
 - Deciders :: CE
 - Date :: [2026-12-07 Mon]
 
@@ -94,30 +94,45 @@ these points, with the definitions in the manual
 
 ~BackwardCaps~ keeps its builder and the ~base uppercase~ map. ~apply~
 becomes: collect the indicator points, compute the scopes as ranges
-of offsets (~fn scopes(&self, &[ResolvedTranslation]) ->
-Vec<Range<usize>>~), and uppercase the characters in their union. Each
-scope is a search with ~position~ from its point; there is no state
-that one translation hands to the next. ~CapsWord~ goes.
+of offsets (~fn scopes(&self, &[ResolvedTranslation], &[char]) ->
+Vec<Range<usize>>~, given the translations and the text they wrote),
+and uppercase the characters in their union. Each
+scope is a search forward from its point; there is no state that one
+translation hands to the next. ~CapsWord~ goes. Whether a rule is a
+given indicator, alone or in a ~multind~, is ~Rule::is_indicator~,
+which ~NumberMode~ uses for ~numsign~ too.
 
 ~BackwardCapsPassageConstrainer~, which marks where a passage may end
 for the choice of rules, is unchanged; it works on the cells and was
 not part of the audit's finding.
 
-*** Open questions for the prototype
+*** Prototype
 
-- *A word ending within one rule's output right after the indicator.*
-  The state machine moves from ~Started~ to ~Running~ only at the next
-  rule, so a rule that writes a letter and then a non-letter straight
-  after ~begcapsword~ is uppercased whole. The scope ends at the
-  non-letter. Which of the two the YAML tests expect, and whether a
-  difference follows from the table (~capsmodechars~) or from when
-  liblouis happens to check, is for the prototype to measure. A
-  difference that follows only from the order of checks in liblouis is
-  a candidate for a deliberate deviation under [[file:0018-parity-or-migration-path.org][ADR-0018]].
-- *Results*: the backward tests of the YAML suite, before and after,
-  each difference explained.
-- *Cost*: the scopes are computed once per translation, over its
-  output; expected to be lost in the noise.
+Prototyped on top of ded7d70, written from the manual and the existing
+documentation without the C sources open. It answers the questions
+this ADR had left open:
+
+- *Results*: no difference in the YAML suite. Every test gives the
+  same output as with the state machine, the failing ones included.
+  The suite exercises the code: with the scopes left empty, about
+  40,000 more backward tests fail.
+- *A word ending within one rule's output right after the
+  indicator*: no YAML test has this case. After ~begcapsword~, a rule
+  writing "a-" followed by "b" now gives "A-b", where the state
+  machine gave "A-B": it looked at the characters written only at
+  rule boundaries, and only once an uppercase letter had been
+  written. The difference follows only from when liblouis checks, so
+  it is a deliberate deviation under [[file:0018-parity-or-migration-path.org][ADR-0018]]; a unit test
+  records it.
+- *What lets a word end*: a letter written in the scope, by the
+  table's ~letters~ class, where the state machine waited for a
+  character that was uppercase once capitalized. No test differs.
+- *~endcaps~ and ~endcapsphrase after~* no longer end a word scope
+  that is still open; a word scope ends only at a space, at a
+  character that ends the word, or at an ~endcapsword~ or
+  ~capsletter~. No test differs.
+- *Cost*: none measurable; three runs of the whole suite each, old and
+  new, are within the same noise of a few percent.
 
 *** Positive Consequences
 

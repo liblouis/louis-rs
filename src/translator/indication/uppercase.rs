@@ -23,6 +23,7 @@ use crate::{
 };
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use super::class_indicator::ClassIndicator;
 use super::tiers::Tiers;
@@ -119,33 +120,34 @@ impl Indicator {
 
 /// Backward capitals, decided from the text written once the rules are chosen.
 ///
-/// After a `capsletter`, the next character written is uppercased (liblouis's
-/// `nextUpper`), the first of a rule's output if it writes several. After a
-/// `begcapsword`, as in liblouis, the characters written are uppercased, whatever
-/// rule wrote them, until one that is neither a letter nor a `capsmodechars` character,
-/// which ends the word, possibly partway through a rule's output (`'s`). `endcapsword`,
-/// `capsletter` and a space end it too. Until the first uppercase letter is written, a
-/// character that isn't a letter, as the hyphen of UEB's ⠠⠠⠤⠏⠁⠝⠽ "-PANY", doesn't end it.
+/// An indicator writes nothing, so each one applied is a point in the text written: the
+/// offset of the first character written after it. From its point, each indicator opens
+/// a scope, and the characters inside any scope are uppercased:
 ///
-/// A letter is uppercased with the table's `base uppercase` rules, as in liblouis, not
-/// with Unicode's: in Turkish the capital of "i" is "İ". Capitalizing changes no rule's
-/// choice, so it runs over the translations once they are chosen, rather than guessing
-/// from the cells beforehand.
+/// * a `capsletter` covers the one character at its point, the first of a rule's output
+///   if it writes several (Hungarian "Sz");
+/// * a `begcapsword` covers the word that follows: up to a space or, once a letter has
+///   been written, up to a character that is neither a letter nor in `capsmodechars`
+///   (the "s" of "'s" is not capitalized). A non-letter before the first letter doesn't
+///   end it: UEB ⠠⠠⠤⠏⠁⠝⠽ is "-PANY". An `endcapsword` or `capsletter` applied before
+///   that ends it at its own point;
+/// * a `begcaps` or `begcapsphrase` covers everything up to the next `endcaps` or
+///   `endcapsphrase`, except the escape of an undefined cell, which has no rule. An
+///   `endcapsphrase before` comes before the passage's last word, so it opens a word
+///   scope at its point.
+///
+/// Each scope is found from its own indicator, independently of the others (ADR-0033).
+/// A letter is uppercased with the table's `base uppercase` rules, not with Unicode's: in
+/// Turkish the capital of "i" is "İ". Capitalizing changes no rule's choice, so it runs
+/// over the translations once they are chosen, rather than guessing from the cells.
 #[derive(Debug, Clone)]
 pub struct BackwardCaps {
+    letters: HashSet<char>,
     /// The letters and `capsmodechars` characters, which go on a capitalized word.
     word_chars: HashSet<char>,
     space_chars: HashSet<char>,
     /// The uppercase letter of a lowercase one, from the `base uppercase` rules.
     uppercase_letters: HashMap<char, char>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum CapsWord {
-    Off,
-    /// After the indicator, before any uppercase letter is written.
-    Started,
-    Running,
 }
 
 /// A builder for [`BackwardCaps`]
@@ -165,9 +167,10 @@ impl BackwardCapsBuilder {
 
     pub fn build(self, ctx: &TableContext, uppercase_letters: HashMap<char, char>) -> BackwardCaps {
         let classes = ctx.character_classes();
-        let letters = classes.get(&CharacterClass::Letter).unwrap_or_default();
+        let letters: HashSet<char> = classes.get(&CharacterClass::Letter).unwrap_or_default();
         BackwardCaps {
-            word_chars: letters.into_iter().chain(self.capsmodechars).collect(),
+            word_chars: letters.iter().copied().chain(self.capsmodechars).collect(),
+            letters,
             space_chars: classes.get(&CharacterClass::Space).unwrap_or_default(),
             uppercase_letters,
         }
@@ -179,102 +182,104 @@ impl BackwardCaps {
         self.uppercase_letters.get(&c).copied().unwrap_or(c)
     }
 
-    fn is_capsletter(rule: Option<&Rule>) -> bool {
-        match rule {
-            Some(Rule::Capsletter { .. }) => true,
-            Some(Rule::Multind { names, .. }) => names.iter().any(|n| n == "capsletter"),
-            _ => false,
-        }
+    /// The end of the word scope opened at `start` in `text`, ending at `end` at the latest
+    fn word_end(&self, text: &[char], start: usize, end: usize) -> usize {
+        let mut letter_seen = false;
+        (start..end)
+            .find(|&k| {
+                let c = text[k];
+                let ends =
+                    self.space_chars.contains(&c) || letter_seen && !self.word_chars.contains(&c);
+                letter_seen |= self.letters.contains(&c);
+                ends
+            })
+            .unwrap_or(end)
     }
 
-    fn begins_passage(rule: Option<&Rule>) -> bool {
-        match rule {
-            Some(Rule::Begcapsphrase { .. } | Rule::Begcaps { .. }) => true,
-            Some(Rule::Multind { names, .. }) => names.iter().any(|n| n == "begcapsphrase"),
-            _ => false,
+    /// The ranges of `text`, written by `translations`, that the capitals indicators
+    /// applied cover
+    fn scopes(&self, translations: &[ResolvedTranslation], text: &[char]) -> Vec<Range<usize>> {
+        // the range each translation wrote
+        let spans: Vec<Range<usize>> = translations
+            .iter()
+            .scan(0, |offset, t| {
+                let start = *offset;
+                *offset += t.output().chars().count();
+                Some(start..*offset)
+            })
+            .collect();
+        // the point of the first indicator after `i` that is one of `opcodes`
+        let next = |i: usize, opcodes: &[&str]| {
+            (i + 1..translations.len()).find(|&j| {
+                translations[j]
+                    .rule()
+                    .is_some_and(|r| opcodes.iter().any(|o| r.is_indicator(o)))
+            })
+        };
+        let mut scopes = Vec::new();
+        for (i, t) in translations.iter().enumerate() {
+            let Some(rule) = t.rule() else { continue };
+            let point = spans[i].start;
+            if rule.is_indicator("capsletter") && point < text.len() {
+                scopes.push(point..point + 1);
+            }
+            let before = matches!(
+                rule,
+                Rule::Endcapsphrase {
+                    position: Position::Before,
+                    ..
+                }
+            );
+            if rule.is_indicator("begcapsword") || before {
+                let end =
+                    next(i, &["endcapsword", "capsletter"]).map_or(text.len(), |j| spans[j].start);
+                scopes.push(point..self.word_end(text, point, end));
+            }
+            if rule.is_indicator("begcaps") || rule.is_indicator("begcapsphrase") {
+                let end = next(i, &["endcaps", "endcapsphrase"]).unwrap_or(translations.len());
+                scopes.extend(
+                    (i + 1..end)
+                        .filter(|&j| translations[j].rule().is_some())
+                        .map(|j| spans[j].clone()),
+                );
+            }
         }
+        scopes
     }
 
     /// Uppercases the output of `translations` after a capital sign, inside
     /// capitalized words and inside capitals passages.
     pub fn apply(&self, translations: Vec<ResolvedTranslation>) -> Vec<ResolvedTranslation> {
-        let mut next_upper = false;
-        let mut passage = false;
-        let mut state = CapsWord::Off;
-        let mut last: Option<char> = None;
-        let mut result = Vec::with_capacity(translations.len());
-        for translation in translations {
-            // liblouis checks the last character written before each rule
-            state = match (state, last) {
-                (CapsWord::Started, Some(c)) if c.is_uppercase() => CapsWord::Running,
-                (CapsWord::Running, Some(c))
-                    if !c.is_uppercase() && !self.word_chars.contains(&c) =>
-                {
-                    CapsWord::Off
-                }
-                (state, _) => state,
-            };
-            if Self::is_capsletter(translation.rule()) {
-                next_upper = true;
-            }
-            state = match translation.rule() {
-                Some(Rule::Begcapsword { .. }) => CapsWord::Started,
-                Some(Rule::Endcapsword { .. } | Rule::Capsletter { .. }) => CapsWord::Off,
-                Some(Rule::Multind { names, .. }) if names.iter().any(|n| n == "begcapsword") => {
-                    CapsWord::Started
-                }
-                Some(Rule::Multind { names, .. })
-                    if names
-                        .iter()
-                        .any(|n| n == "endcapsword" || n == "capsletter") =>
-                {
-                    CapsWord::Off
-                }
-                _ => state,
-            };
-            if Self::begins_passage(translation.rule()) {
-                passage = true;
-            }
-            match translation.rule() {
-                // `before` comes before the passage's last word, which is still capitalized
-                Some(Rule::Endcapsphrase {
-                    position: Position::Before,
-                    ..
-                }) => {
-                    passage = false;
-                    state = CapsWord::Started;
-                }
-                Some(Rule::Endcapsphrase { .. } | Rule::Endcaps { .. }) => {
-                    passage = false;
-                    state = CapsWord::Off;
-                }
-                _ => (),
-            }
-            // not the escape of an undefined cell, which has no rule
-            let passage = passage && translation.rule().is_some();
-            let translation = if state == CapsWord::Off && !next_upper && !passage {
-                translation
-            } else {
-                let mut output = String::new();
-                for c in translation.output().chars() {
-                    if self.space_chars.contains(&c)
-                        || state == CapsWord::Running && !self.word_chars.contains(&c)
-                    {
-                        state = CapsWord::Off;
-                    }
-                    if next_upper || passage || state != CapsWord::Off {
-                        output.push(self.uppercase(c));
-                    } else {
-                        output.push(c);
-                    }
-                    next_upper = false;
-                }
-                translation.with_output(&output)
-            };
-            last = translation.output().chars().last().or(last);
-            result.push(translation);
+        let text: Vec<char> = translations
+            .iter()
+            .flat_map(|t| t.output().chars().collect::<Vec<_>>())
+            .collect();
+        let scopes = self.scopes(&translations, &text);
+        if scopes.is_empty() {
+            return translations;
         }
-        result
+        let mut upper = vec![false; text.len()];
+        for k in scopes.into_iter().flatten() {
+            upper[k] = true;
+        }
+        let mut offset = 0;
+        translations
+            .into_iter()
+            .map(|t| {
+                let output = t.output();
+                let start = offset;
+                offset += output.chars().count();
+                if !upper[start..offset].contains(&true) {
+                    return t;
+                }
+                let output: String = text[start..offset]
+                    .iter()
+                    .zip(&upper[start..offset])
+                    .map(|(&c, &u)| if u { self.uppercase(c) } else { c })
+                    .collect();
+                t.with_output(&output)
+            })
+            .collect()
     }
 }
 
@@ -556,6 +561,54 @@ mod tests {
                 ]
             ),
             "A B c"
+        );
+    }
+
+    #[test]
+    fn word_scope_ends_at_the_first_non_letter_after_a_letter() {
+        let mut builder = BackwardCapsBuilder::new();
+        builder.capsmodechars("'");
+        let caps = builder.build(&ctx(), ('a'..='f').zip('A'..='F').collect());
+        let begcapsword = || sign("⠠⠠", "begcapsword 6-6");
+        let hyphen = || text("⠤", "-");
+        // a non-letter before the first letter doesn't end it, as in UEB "-PANY"
+        assert_eq!(
+            written(
+                &caps,
+                vec![begcapsword(), hyphen(), text("⠁", "a"), text("⠃", "b")]
+            ),
+            "-AB"
+        );
+        // a hyphen after a letter ends it, even within one rule's output
+        assert_eq!(
+            written(&caps, vec![begcapsword(), text("⠁⠤", "a-"), text("⠃", "b")]),
+            "A-b"
+        );
+        // `capsmodechars` don't end it, a space does
+        assert_eq!(
+            written(
+                &caps,
+                vec![
+                    begcapsword(),
+                    text("⠁⠄⠃", "a'b"),
+                    text(" ", " "),
+                    text("⠉", "c")
+                ]
+            ),
+            "A'B c"
+        );
+        // nor does an `endcapsword` applied before that
+        assert_eq!(
+            written(
+                &caps,
+                vec![
+                    begcapsword(),
+                    text("⠁", "a"),
+                    sign("⠠⠄", "endcapsword 6-3"),
+                    text("⠃", "b")
+                ]
+            ),
+            "Ab"
         );
     }
 }

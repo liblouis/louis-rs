@@ -41,4 +41,4 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0030-license.org][ADR-0030]] | The LGPL and statically linked Rust code, and whether louis-rs can change its licence | DRAFT      |
 | [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | ACCEPTED   |
 | [[file:0032-backward-number-mode.org][ADR-0032]] | Back-translated number mode from the rules applied | ACCEPTED   |
-| [[file:0033-backward-capitals-scopes.org][ADR-0033]] | Back-translated capitals as scopes of the indicators applied | DRAFT      |
+| [[file:0033-backward-capitals-scopes.org][ADR-0033]] | Back-translated capitals as scopes of the indicators applied | PROPOSED   |

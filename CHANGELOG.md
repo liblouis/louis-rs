@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+### Changed
+- Back-translated capitals are the scopes of the capitals indicators
+  applied, each found from its own indicator (ADR-0033). A word after
+  `begcapsword` ends at the first character after a letter that is
+  neither a letter nor in `capsmodechars`, also within one rule's output:
+  a rule writing "a-" then "b" gives "A-b" rather than "A-B". `endcaps`
+  no longer ends an open capitals word.
+
 ## [0.4.2] - 2026-12-05
 
 ### Added
