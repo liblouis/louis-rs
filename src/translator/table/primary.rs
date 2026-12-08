@@ -292,8 +292,9 @@ impl PrimaryTableBuilder {
 
     /// Backward, an emphasis indicator's cells say where emphasis starts or stops and
     /// stand for no text, so they are consumed rather than read as the characters that
-    /// happen to share their dots. The emphasis itself would go into the typeform, which
-    /// louis-rs does not report yet. Only meaningful for `Direction::Backward`.
+    /// happen to share their dots. The emphasis they give the text is returned as the
+    /// typeform, read from the indicators chosen. Only meaningful for
+    /// `Direction::Backward`.
     ///
     /// When the dots are also those of a character that isn't a letter, as with
     /// `begemphphrase italic 56` and "¨" in the Danish 1993 tables, the indicator is
