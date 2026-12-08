@@ -55,6 +55,12 @@ pub enum Pattern {
 #[derive(Debug, PartialEq, Clone)]
 pub struct Patterns(Vec<Pattern>);
 
+impl From<Vec<Pattern>> for Patterns {
+    fn from(patterns: Vec<Pattern>) -> Self {
+        Self(patterns)
+    }
+}
+
 impl std::ops::Deref for Patterns {
     type Target = Vec<Pattern>;
     fn deref(&self) -> &Self::Target {
@@ -340,9 +346,6 @@ impl<'a> PatternParser<'a> {
     }
 
     pub fn pattern(&mut self) -> Result<Patterns, ParseError> {
-        if self.chars.next_if(|&c| c == '-').is_some() {
-            return Ok(Patterns(vec![Pattern::Empty]));
-        }
         if self.chars.peek().is_none() {
             return Ok(Patterns(Vec::new()));
         }
@@ -611,8 +614,8 @@ mod tests {
             Err(ParseError::MissingPatternBeforeQuantifier('*'))
         );
         assert_eq!(
-            PatternParser::new("-", Side::Pre).pattern(),
-            Ok(Patterns(vec![Pattern::Empty]))
+            PatternParser::new("-abc", Side::Pre).pattern(),
+            Ok(Patterns(vec![Pattern::Characters("-abc".into())]))
         );
         // Regression test: a stray ')' with no enclosing group used to be silently accepted,
         // producing an empty Patterns instead of an error.

@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   a rule writing "a-" then "b" gives "A-b" rather than "A-B". `endcaps`
   no longer ends an open capitals word.
 
+### Fixed
+- In a `match` rule, `-` is the empty pattern only when it is the whole
+  pattern. A pattern starting with a hyphen, such as `-abc`, matches a
+  literal hyphen instead of being taken as empty with the rest dropped
+  (#100).
+
 ## [0.4.2] - 2026-12-05
 
 ### Added

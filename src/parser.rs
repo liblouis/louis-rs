@@ -1771,32 +1771,19 @@ impl<'a> RuleParser<'a> {
             })?
     }
 
-    fn match_pre(&mut self) -> Result<Patterns, ParseError> {
-        self.tokens
-            .next()
-            .ok_or(ParseError::MatchPreExpected)
-            .map(|s| {
-                match_rule::PatternParser::new(
-                    &unescape(s, EscapingContext::MatchPattern)?,
-                    Side::Pre,
-                )
-                .pattern()
-                .map_err(ParseError::InvalidMatchPattern)
-            })?
-    }
-
-    fn match_post(&mut self) -> Result<Patterns, ParseError> {
-        self.tokens
-            .next()
-            .ok_or(ParseError::MatchPostExpected)
-            .map(|s| {
-                match_rule::PatternParser::new(
-                    &unescape(s, EscapingContext::MatchPattern)?,
-                    Side::Post,
-                )
-                .pattern()
-                .map_err(ParseError::InvalidMatchPattern)
-            })?
+    /// Parses the pre or post pattern of a `match` rule. `-` stands for no pattern only when
+    /// it is the whole operand; a longer pattern starting with `-` matches a literal hyphen.
+    fn match_pattern(&mut self, side: Side) -> Result<Patterns, ParseError> {
+        let token = self.tokens.next().ok_or(match side {
+            Side::Pre => ParseError::MatchPreExpected,
+            Side::Post => ParseError::MatchPostExpected,
+        })?;
+        if token == "-" {
+            return Ok(vec![Pattern::Empty].into());
+        }
+        match_rule::PatternParser::new(&unescape(token, EscapingContext::MatchPattern)?, side)
+            .pattern()
+            .map_err(ParseError::InvalidMatchPattern)
     }
 
     pub fn rule(&mut self) -> Result<Rule, ParseError> {
@@ -2549,9 +2536,9 @@ impl<'a> RuleParser<'a> {
             Opcode::Match => {
                 fail_if_invalid_constraints(ANY_DIRECTION, constraints, opcode)?;
                 Rule::Match {
-                    pre: self.match_pre()?,
+                    pre: self.match_pattern(Side::Pre)?,
                     chars: self.chars()?,
-                    post: self.match_post()?,
+                    post: self.match_pattern(Side::Post)?,
                     dots: self.dots()?,
                     matches,
                     constraints,
