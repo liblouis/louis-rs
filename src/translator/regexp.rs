@@ -116,8 +116,9 @@ impl Regexp {
             // its negation can therefore never succeed.
             Regexp::Any => Regexp::Never,
             Regexp::CharacterClass(class) => Regexp::NotCharacterClass(class),
-            // unreachable: the parser rejects double negation before it reaches here
-            Regexp::NotCharacterClass(_) => unreachable!(),
+            // A `NotCharacterClass` comes from an attribute set that takes in the undefined
+            // characters, such as a match pattern's `%_`; `%[^_]` negates it.
+            Regexp::NotCharacterClass(class) => Regexp::CharacterClass(class),
             Regexp::RepeatExactly(n, regexp) => Regexp::RepeatExactly(n, Box::new(regexp.negate())),
             Regexp::RepeatAtLeastAtMost(n, m, regexp) => {
                 Regexp::RepeatAtLeastAtMost(n, m, Box::new(regexp.negate()))

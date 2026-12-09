@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   pattern. A pattern starting with a hyphen, such as `-abc`, matches a
   literal hyphen instead of being taken as empty with the rest dropped
   (#100).
+- A character in no class counts as a space to the text around it, as in
+  liblouis: in UEB, "b" next to an undefined "ª" stands alone and takes
+  the grade 1 indicator, and emphasis puts no indicator on "ª" (#110).
 
 ## [0.4.2] - 2026-12-05
 

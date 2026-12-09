@@ -340,6 +340,17 @@ mod tests {
         AnchoredRule::new(RuleParser::new(s).rule().unwrap(), None, 0)
     }
 
+    /// A space and the letters and period of the tests: a character in no class is a space
+    fn context() -> TableContext {
+        let mut rules = vec![rule("space \\s 0"), rule("punctuation . 256")];
+        rules.extend(
+            "abcdehlo"
+                .chars()
+                .map(|c| rule(&format!("lowercase {c} 1"))),
+        );
+        TableContext::compile(&rules).unwrap()
+    }
+
     fn outputs_at(
         result: &[(usize, IndicationOrder, ResolvedTranslation)],
         pos: usize,
@@ -355,7 +366,7 @@ mod tests {
     fn emphletter_for_single_char() {
         let mut b = IndicatorBuilder::new();
         b.emphletter("italic", "⠨", &rule("always a 1"));
-        let indicator = b.build(&TableContext::default()).unwrap();
+        let indicator = b.build(&context()).unwrap();
 
         let result = indicator.precompute("hello", &[EmphasisSpan::new("italic", 2..3)]);
         assert_eq!(outputs_at(&result, 2), vec!["⠨"]);
@@ -366,7 +377,7 @@ mod tests {
     fn begemphword_for_whole_word() {
         let mut b = IndicatorBuilder::new();
         b.begemphword("italic", "⠨", &rule("always a 1"));
-        let indicator = b.build(&TableContext::default()).unwrap();
+        let indicator = b.build(&context()).unwrap();
 
         let result = indicator.precompute("hello", &[EmphasisSpan::new("italic", 0..5)]);
         assert_eq!(outputs_at(&result, 0), vec!["⠨"]);
@@ -379,8 +390,7 @@ mod tests {
         let mut b = IndicatorBuilder::new();
         b.begemphword("italic", "⠨", &rule("always a 1"));
         b.endemphword("italic", "⠠", &rule("always a 1"));
-        let ctx = TableContext::compile(&[rule("space \\s 0")]).unwrap();
-        let indicator = b.build(&ctx).unwrap();
+        let indicator = b.build(&context()).unwrap();
 
         let result = indicator.precompute("ab cd.", &[EmphasisSpan::new("italic", 0..5)]);
         assert_eq!(outputs_at(&result, 0), vec!["⠨"]);

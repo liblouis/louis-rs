@@ -3295,6 +3295,24 @@ mod tests {
     }
 
     #[test]
+    fn an_undefined_character_is_a_space_to_a_match_context() {
+        // as UEB's semicolon after a space, which takes the grade 1 indicator (#110)
+        let rules = [
+            parse_rule("space \\s 0"),
+            parse_rule("undefined 123456"),
+            parse_rule("lowercase b 12"),
+            parse_rule("punctuation ; 23"),
+            parse_rule("match %[^_] ; %[^_] 56-23"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("b;"), "⠃⠆");
+        assert_eq!(table.translate("ª;"), "⠿⠰⠆");
+    }
+
+    #[test]
     fn match_with_any() {
         let rules = [
             parse_rule("lowercase a 1"),

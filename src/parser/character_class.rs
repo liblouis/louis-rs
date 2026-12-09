@@ -104,14 +104,22 @@ impl CharacterClasses {
         self.0.get(class).cloned()
     }
 
+    /// Every character in any class
+    pub fn chars(&self) -> HashSet<char> {
+        self.0.values().flatten().copied().collect()
+    }
+
     /// Whether `c` is in some class, which means the table defines it
     pub fn defines(&self, c: char) -> bool {
         self.0.values().any(|chars| chars.contains(&c))
     }
 
+    /// Whether `c` is a space: in the space class, or in no class at all, as liblouis gives
+    /// a character the table doesn't define the attributes of a space
     pub fn is_whitespace(&self, c: char) -> bool {
         self.0
             .get(&CharacterClass::Space)
             .is_some_and(|class| class.contains(&c))
+            || !self.defines(c)
     }
 }

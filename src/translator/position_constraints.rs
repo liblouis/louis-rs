@@ -1732,6 +1732,10 @@ mod tests {
     fn cursor_word() {
         let mut classes = CharacterClasses::default();
         classes.insert(crate::parser::CharacterClass::Space, ' ');
+        // a character in no class would be a space too
+        for c in "abcdef".chars() {
+            classes.insert(crate::parser::CharacterClass::Letter, c);
+        }
         let constrainers =
             Constrainers::new(vec![Constrainer::CursorWord(CursorWordConstrainer {
                 character_classes: classes,

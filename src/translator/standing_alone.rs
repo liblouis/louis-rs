@@ -15,6 +15,8 @@ use crate::parser::{CharacterClass, CharacterClasses};
 pub struct StandingAloneScanner {
     /// The spaces and `seqdelimiter` characters, which a sequence stops at.
     delimiters: HashSet<char>,
+    /// The characters the table defines: any other one is a space, so it is a delimiter too
+    defined: HashSet<char>,
     before_chars: HashSet<char>,
     after_chars: HashSet<char>,
     after_patterns: Vec<String>,
@@ -30,6 +32,7 @@ impl StandingAloneScanner {
         }
         Some(Self {
             delimiters: &delimiters | &classes.get(&CharacterClass::Space).unwrap_or_default(),
+            defined: classes.chars(),
             before_chars: classes
                 .get(&CharacterClass::Seqbeforechars)
                 .unwrap_or_default(),
@@ -46,7 +49,7 @@ impl StandingAloneScanner {
             .chars()
             .rev()
             .find(|c| !self.before_chars.contains(c))
-            .is_none_or(|c| self.delimiters.contains(&c))
+            .is_none_or(|c| self.delimits(c))
     }
 
     /// Whether the text after a match lets it stand alone.
@@ -63,9 +66,13 @@ impl StandingAloneScanner {
             match rest.chars().next() {
                 None => return true,
                 Some(c) if self.after_chars.contains(&c) => rest = &rest[c.len_utf8()..],
-                Some(c) => return self.delimiters.contains(&c),
+                Some(c) => return self.delimits(c),
             }
         }
+    }
+
+    fn delimits(&self, c: char) -> bool {
+        self.delimiters.contains(&c) || !self.defined.contains(&c)
     }
 }
 
@@ -79,6 +86,8 @@ mod tests {
             (CharacterClass::Seqdelimiter, &['—']),
             (CharacterClass::Seqbeforechars, &['(', '"']),
             (CharacterClass::Seqafterchars, &[')', '.', '"']),
+            (CharacterClass::Letter, &['a', 'b', 'd', 's']),
+            (CharacterClass::Punctuation, &['!', '\'']),
         ]);
         StandingAloneScanner::new(&classes, vec!["'d".to_string()]).unwrap()
     }
@@ -105,6 +114,13 @@ mod tests {
         assert!(s.stands_alone_after("'d."));
         assert!(!s.stands_alone_after("("));
         assert!(!s.stands_alone_after("'s"));
+    }
+
+    #[test]
+    fn an_undefined_character_is_a_space() {
+        let s = scanner();
+        assert!(s.stands_alone_before("aª"));
+        assert!(s.stands_alone_after("ªb"));
     }
 
     #[test]

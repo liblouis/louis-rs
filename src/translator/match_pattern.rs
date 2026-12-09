@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 
-use crate::parser::{AnchoredRule, Attribute, CharacterClasses, Pattern, Patterns, Side};
+use crate::parser::{
+    AnchoredRule, Attribute, CharacterClass, CharacterClasses, Pattern, Patterns, Side,
+};
 
 use crate::translator::effect::Environment;
 use crate::translator::regexp::{CompiledRegexp, FirstCharIndex, Regexp};
@@ -98,7 +100,15 @@ impl Regexp {
                 Attribute::Any => unreachable!(),
             }
         }
-        Regexp::CharacterClass(characters)
+        // An undefined character is a space, as in liblouis, so the text next to it
+        // counts as standing alone. The undefined characters can't be listed, so a set
+        // with the space class in it is written as its complement: every character but
+        // the defined ones outside the set.
+        if attributes.contains(&Attribute::Class(CharacterClass::Space)) {
+            Regexp::NotCharacterClass(&ctx.chars() - &characters)
+        } else {
+            Regexp::CharacterClass(characters)
+        }
     }
 
     /// Combine the match characters with the post pattern into one Regexp, to run forward
