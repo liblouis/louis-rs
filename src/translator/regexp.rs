@@ -117,7 +117,7 @@ impl Regexp {
             Regexp::Any => Regexp::Never,
             Regexp::CharacterClass(class) => Regexp::NotCharacterClass(class),
             // A `NotCharacterClass` comes from an attribute set that takes in the undefined
-            // characters, such as a match pattern's `%_`; `%[^_]` negates it.
+            // characters, such as a match pattern's `%_`; `!%_` negates it.
             Regexp::NotCharacterClass(class) => Regexp::CharacterClass(class),
             Regexp::RepeatExactly(n, regexp) => Regexp::RepeatExactly(n, Box::new(regexp.negate())),
             Regexp::RepeatAtLeastAtMost(n, m, regexp) => {
