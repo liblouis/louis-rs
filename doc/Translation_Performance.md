@@ -9,10 +9,12 @@ idea records its own numbers so a future attempt can tell whether it is re-tread
 disproven ground.
 
 Ideas 2 and 3 have landed. Idea 1 is superseded by idea 2, and its reject comes back,
-past the first character, as change 1 of #111. Idea 4 is still a sketch.
+past the first character, as change 1 of #111. Idea 4 is still a sketch, and so is idea
+5, the other regexp techniques of the literature.
 [#111](#111--en-ueb-g2-against-liblouis) records the next round: four changes, measured
-as prototypes and landed one at a time (`2a3b567`, `5c34eb7`, `f0bbe33`, `f24692c`), and
-a fifth found in the profile after them (`919dc5a`).
+as prototypes and landed one at a time (`2a3b567`, `5c34eb7`, `f0bbe33`, `f24692c`),
+three more found in the profiles after them (`919dc5a`, `5e41faf`, `f16d9c3`), and two
+measured and parked.
 
 ## Measuring
 
@@ -419,6 +421,63 @@ a lexer — many patterns, anchored at the current position, longest-and-highest
 priority match wins, consume it, repeat — which is a good sign this is the right
 shape rather than a clever detour.
 
+## Idea 5 — the other regexp techniques of the literature
+
+After the changes of #111 the regexp VM is still the largest cost forward. A callgrind
+profile of `f16d9c3`, forward `en-ueb-g2`, puts `find_anchored` at 44% of translation
+instructions: `context` patterns in the multipass stages 32%, `match` patterns 11%. At
+`1424a54` it was called 2.5 million times on 116 000 characters, 1.1 million times from
+`context` patterns at about 600 instructions a call and 1.4 million from `match`
+patterns at about 300, and 40% of the calls got past the literal prefix. Backward and
+`el` it is under 10%.
+
+What the engine has to do is unusual. Every pattern is matched anchored at one position,
+so nothing ever searches for where a match starts; programs are short (the longest has
+27 character-consuming instructions); many patterns are tried at each position and
+nearly all fail; a match must report its captured and consumed spans; `VariableCompare`
+depends on state at run time; and alternatives are chosen in priority order
+(leftmost-first). What the literature offers, and how it fits:
+
+- **Done already.** A first-character filter (RE2's and `regex`'s start-set prefilter;
+  `FirstCharIndex`, idea 2), a literal-prefix filter (change 1 of #111), bitmap
+  character classes (`CharacterSet`, idea 3), and case folding without the Unicode
+  tables for ASCII (change 5).
+- **A bounded backtracker** (RE2's BitState, `regex`'s `BoundedBacktracker`):
+  backtracking with a bitset of (instruction, position) pairs already tried, which keeps
+  it linear. It is the usual choice when program × input is small, as it always is here:
+  no thread lists, no spans copied per thread per step, and leftmost-first priority
+  falls out of the order it explores alternatives. The likeliest single gain for many
+  short failing attempts.
+- **Two phases** (RE2, `regex`): a cheap engine answers only whether and where a match
+  ends, usually a lazy DFA; the engine that finds the spans runs only on a match. With
+  nearly all attempts failing, nearly all would end in the cheap phase.
+- **All patterns at once** (lex/flex, RE2::Set, Hyperscan; Aho–Corasick for the literal
+  parts). This is [idea 4](#idea-4--compile-all-patterns-into-one-automaton), and the
+  one that answers the number of attempts per character directly.
+- **Bit-parallel simulation** (Shift-And, Glushkov automata; Baeza-Yates and Gonnet
+  1992, Navarro and Raffinot 2002). A pattern of at most 64 positions keeps its live
+  states in one `u64`, so a character costs a few shifts and ANDs; every pattern here
+  fits. A cheap first phase, without spans.
+- **One-pass matching** (RE2's OnePass): a pattern that never has two live alternatives
+  at once tracks its spans without a thread list. Many liblouis patterns are probably
+  one-pass.
+- **Mechanical ones.** Reuse the thread lists across calls (`regex`'s `Cache`;
+  `find_anchored` builds two per call), a sparse set instead of clearing the bitset each
+  step (Briggs and Torczon 1993), and peephole passes at compile time: thread `Jump`
+  chains, merge `Char` runs into one comparison.
+- **Not applicable.** Boyer–Moore skipping and inner-literal search speed up finding
+  where a match starts, which is always known here; full DFA construction and
+  minimisation blow up and cannot carry spans or variables; memoisation against
+  catastrophic backtracking has nothing to do in a Pike VM.
+
+`VariableCompare` is the catch for every automaton-based option: a DFA cannot depend on
+state at run time, so a pattern that tests a variable either stays on the slow engine or
+treats the test as "maybe" in the first phase and checks it in the second. Assertions at
+the start and end are no problem; RE2's DFA handles them. Before building any of this,
+profile the `context` patterns on their own: if what is left is per-call setup, reuse
+and the backtracker are enough; if it is still the number of attempts, idea 4 is the one
+that pays.
+
 ## #111 — `en-ueb-g2` against liblouis
 
 [#111](https://github.com/liblouis/louis-rs/issues/111) compares louis-rs 0.4.2 with
@@ -504,6 +563,57 @@ Forward `en-ueb-g2` −8% instructions, −9% cycles; backward and `el` unchange
 profile had put the lowercasing at about 14% of the run; part of that was samples
 attributed to the instructions after each call.
 
+**6. Reading a translation's input and output without copying** (landed, `5e41faf`).
+`ResolvedTranslation::input` and `::output` returned a fresh `String` each time, for
+some eighty callers that mostly only look. Back-translation made it worse:
+`NumberMode::is_digit` asked every `litdigit` translation for its output, about ten
+copies per check, for every translation since the start of a number, a million
+allocations on 116 000 cells. Both accessors return `&str`, and `NumberMode` keeps the
+set of characters its digits are read as. Forward `en-ueb-g2` −1% cycles, backward −5%,
+`el` −3%.
+
+**7. Sharing a translation's rule** (landed, `f16d9c3`). Every `ResolvedTranslation`
+carried its own copy of its rule in `origin`, so cloning one deep-copied the rule's
+strings, dots, multipass actions and attribute set: about 1 000 instructions and several
+allocations a clone. The trie clones every translation of every node it passes, about
+ten per position backward, only for `trace` to rank them and keep one. `origin` is now
+an `Arc<AnchoredRule>`, made once when the table is compiled, and `origin()` returns a
+reference. Forward `en-ueb-g2` −21% cycles, backward −37%, `el` −20%. This overturns the
+2026-09-03 verdict under [Measured and rejected](#measured-and-rejected), which was
+measured on a regexp-dominated bench and before the hashing and emphasis costs were
+gone. A rule store owned by the pipeline, with an index in each translation, would save
+the reference counting too; it would change every one of the 114 calls to `.rule()` and
+`.origin()`, as each would need the store at hand.
+
+All seven together, against `566df4f` (`codegen-units = 1`, medians of 15):
+
+|                      | cycles   | instructions |
+|----------------------|----------|--------------|
+| forward `en-ueb-g2`  | −59%     | −60%         |
+| backward `en-ueb-g2` | −51%     | −50%         |
+| forward `el`         | −31%     | −28%         |
+| loading `en-ueb-g2`  |          | −56%         |
+
+**Parked**, measured on top of `f16d9c3` and kept in `git stash` for later:
+
+- **The trie hands out references.** `find_translations` fills one
+  `Vec<&ResolvedTranslation>` instead of a new `Vec` per node with a copy of every
+  translation, and `trace` collects its candidates as `Cow<ResolvedTranslation>`:
+  borrowed from the tries and the digit readings, owned from the `match` and `context`
+  patterns, which build theirs as they match. Only the chosen candidate is copied.
+  Backward −21% cycles, forward −2%, `el` −1%; output and YAML suite unchanged. Parked
+  as too involved for the moment: the candidate type changes throughout `trace`, and the
+  trie's tests need a copying helper.
+- **Multipass `translate` without pass-through translations.** For every character no
+  rule of a pass matches, `MultipassTable::trace` makes a translation with two new
+  `String`s, and `translate` only joins the outputs. One loop, `walk`, handing each step
+  to a sink: `trace` makes translations as before, `translate` pushes characters onto a
+  `String`. `el` −39% cycles, forward `en-ueb-g2` −14%, backward −7%; output and YAML
+  suite unchanged. Only `translate` gains: `translate_with_options`, which the C API and
+  the YAML suite use, needs positions and so the translations, and `PositionMap` maps a
+  whole translation to where it starts, so runs of characters can't simply become one
+  translation there.
+
 The first four together, against `566df4f`:
 
 |                      | cycles   | instructions |
@@ -548,6 +658,12 @@ Loading `en-ueb-g2` takes liblouis 5 ms, louis-rs 48 ms, and 26 ms with the four
 changes. The table was measured before change 5. The default profile gives 2.5 times
 here rather than #111's 3.4: the text, its emphasis and the liblouis version differ.
 
+Changes 5 to 7 took another 29% off forward `en-ueb-g2` and 40% off backward, measured
+with `codegen-units = 1` against the state of the "four changes" column. Scaled by that,
+forward would be at about liblouis's speed with the default profile and a little faster
+with LTO, and backward at about 13 times; neither is measured against liblouis yet.
+Loading `en-ueb-g2` takes 56% fewer instructions than at `566df4f`.
+
 Forward, the rest of the gap is mostly allocation (a fresh candidate `Vec` per position,
 candidates cloned with their `String`s and rules), the multipass VM and the trie; see
 [Smaller items still open](#smaller-items-still-open). Two costs are structural and
@@ -557,15 +673,23 @@ that applies, and the indicators are precomputed over the whole input, which kee
 `pass2`–`pass4` rules louis-rs can be the faster of the two, as liblouis tries all of
 them at every position (see [idea 1](#idea-1--reject-a-pattern-by-its-first-character)).
 
-Backward is a different problem: about half of its time is `malloc`, `free` and
-`memmove`, from cloning `ResolvedTranslation`s out of the trie, and the trie lookup is
-another 10%. A cell sequence matches far more rules backward than a word does forward.
-This reopens the clone item under [Measured and rejected](#measured-and-rejected).
+Backward was a different problem: about half of its time was `malloc`, `free` and
+`memmove`, from cloning `ResolvedTranslation`s out of the trie. A cell sequence matches
+far more rules backward than a word does forward. Change 7 took the rules out of those
+clones; what is left of them is two `String`s each, 14% of backward translation at
+`f16d9c3`, which the parked trie references remove.
 
 ### What is left
 
-Multipass `ContextPatterns::find` (about a quarter of forward `en-ueb-g2`) and the trie.
-Idea 4 is the structural answer to the first. Backward, the candidate clones.
+From the callgrind profile of `f16d9c3`, translation only. Forward `en-ueb-g2` (1.94 G
+instructions): the regexp VM 44%, of it `context` patterns 32% and `match` patterns 11%
+(idea 4, idea 5); the trie 20%; `malloc` and `free` about 14%; multipass pass-through
+translations about 5% (parked). Backward (3.22 G): the trie 33%, of it candidate clones
+14% (parked); `malloc` and `free` about 34%; the multipass stages 25%. `el` (0.91 G):
+the multipass stages 62%, of it pass-through translations about 17% to make and most of
+15% to drop (parked); `FirstCharIndex::candidates` lowercasing non-ASCII characters
+through the Unicode tables, 5–7%. With both parked changes in, the regexp VM is the cost
+forward and the trie backward.
 
 ## Smaller items still open
 
@@ -611,20 +735,16 @@ let (offset, length) = match self.consumed {
   `Vec<ResolvedTranslation>`s for the trie, nocross, `match` and `context` lookups,
   and `partition` doubles them. Thread one reusable buffer through `find` /
   `find_translations` / `trace`.
-- **`ResolvedTranslation` is a fat clone** (~5% of the profile, but see below). It is
-  288 bytes, of which 184 are its `Option<AnchoredRule>`, and the trie clones one per
-  candidate per node along the match path at every position. Making the *rule* cheaper
-  to clone is not the answer, though — that was measured and is disproven below. What
-  is left is the two `String`s and the `Vec<Effect>`. The `rule()` borrow in `7c79e6e`
-  took care of the two worst individual offenders, in `trace`'s candidate filters, for
-  0.7–2.9%. That verdict is for forward translation; backward, the clones dominate (see
-  the reopened entry below).
+- **`ResolvedTranslation` is a fat clone.** Its rule is shared since change 7 of #111
+  (`f16d9c3`); what a clone still copies is the two `String`s and the `Vec<Effect>`. The
+  parked trie references of #111 avoid the clones themselves.
 - **VM scratch buffers** (~3%). Two `ThreadList`s are built per `find_anchored` and
   `memset` is still 3.3%. Needs actual reuse across calls; shrinking the inline
   capacity from 64 to 32 was measured as noise. Prerequisite for idea 4. Change 1 of
   #111 skips most of these setups for `match` patterns, so re-measure before building.
-- **`translate()` string clones** (~1%). `self.trace(…).iter().map(|t| t.output())`
-  clones every output `String`; `push_str` into one `String` instead. One line.
+- **`translate()` string clones.** Gone: `output()` returns `&str` since `5e41faf`. The
+  parked multipass change of #111 goes further and makes no translation for a character
+  that passes through.
 - **Two-character index key.** Superseded by the literal prefix of
   [#111](#111--en-ueb-g2-against-liblouis), which compares every literal character a
   pattern starts with, not just two.
@@ -707,19 +827,18 @@ Do not re-attempt these without a reason to think something has changed.
   6.75/6.68 s). Two workloads on purpose: the criterion bench is regexp-dominated by
   design, the dictionary harness leans on the trie. Neither can see the clone.
 
-  **Reopened for backward translation (#111).** Neither workload above was backward.
-  Backward `en-ueb-g2` on 116 000 cells, with the changes of #111 and LTO, spends about
-  half its time in `malloc`, `free` and `memmove`, with
-  `ResolvedTranslation::clone` at 11% inclusive, and is 21 times as slow as liblouis.
-  The upper-bound experiment above should be repeated there before anything is built.
+  **Reopened for backward translation (#111), and overturned.** Neither workload above
+  was backward. Backward `en-ueb-g2` on 116 000 cells spent about half its time in
+  `malloc`, `free` and `memmove`. Sharing the rule through an `Arc` (change 7 of #111,
+  `f16d9c3`) measured −37% cycles backward and −21% forward, and handing out references
+  from the trie (parked) another −21% backward. The verdict above no longer holds.
 
-  Forward, don't do this for the clone's sake. If it is ever wanted for another reason, the
-  shape is: tables keep owning their translations and hand out
-  `&ResolvedTranslation`, so the stored type needs no lifetime and cannot
-  self-reference — but the candidate list is mixed. Trie and display candidates are
-  stored, `match`/`context` ones are built per match from `Translation::Unresolved` via
-  `resolve(capture, …)`, and the indicator modules derive theirs per position, so the
-  collectors would want `Cow<'_, ResolvedTranslation>`.
+  The parked change takes this shape: tables keep owning their translations and hand out
+  `&ResolvedTranslation`, so the stored type needs no lifetime and cannot self-reference
+  — but the candidate list is mixed. Trie and display candidates are stored,
+  `match`/`context` ones are built per match from `Translation::Unresolved` via
+  `resolve(capture, …)`, and the indicator modules derive theirs per position, so
+  `trace` collects them as `Cow<'_, ResolvedTranslation>`.
 - **Offset buckets for delayed translations**. Rejected without being built, because the
   list it would index is virtually always empty. `trace` keeps delayed translations in one
   flat `Vec` and rescans it twice per input position — `update_offsets` to decrement each
