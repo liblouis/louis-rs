@@ -10,8 +10,8 @@ disproven ground.
 
 Ideas 2 and 3 have landed. Idea 1 is superseded by idea 2, and its reject comes back,
 past the first character, as change 1 of #111. Idea 4 is still a sketch.
-[#111](#111--en-ueb-g2-against-liblouis) lays out the next round: four changes, measured
-as prototypes, to land one at a time.
+[#111](#111--en-ueb-g2-against-liblouis) records the next round: four changes, measured
+as prototypes and landed one at a time (`2a3b567`, `5c34eb7`, `f0bbe33`, `f24692c`).
 
 ## Measuring
 
@@ -89,15 +89,16 @@ perf report -i long.data --children --stdio -g none
 
 ### Noise
 
-Instruction counts are not reproducible from run to run. `std`'s `RandomState` seeds
-SipHash afresh in every process, so how long a hash lookup probes, and in what order a
+Instruction counts were not reproducible from run to run before `f24692c`. `std`'s
+`RandomState` seeds SipHash afresh in every process, so how long a hash lookup probes, and in what order a
 `HashMap` iterates, changes with every run. Forward `en-ueb-g2` on the same binary and
 input varied by up to ±8% in `instructions:u` (Greek through `el` barely moved). A
 single callgrind run carries the same noise. Most of it came from one lookup that
-iterates a `HashMap` (change 3 of [#111](#111--en-ueb-g2-against-liblouis)), and the
-rest goes with a deterministic hasher (change 4). Until both have landed, compare
-medians of at least 15 runs. Either way, subtract a run on a one-character input to
-take table loading out.
+iterated a `HashMap` (change 3 of [#111](#111--en-ueb-g2-against-liblouis)), and the
+rest went with the deterministic hasher (change 4): forward `en-ueb-g2` now gives the
+same count on every run. Comparing against a build from before those changes still
+needs medians of at least 15 runs. Either way, subtract a run on a one-character input
+to take table loading out.
 
 `perf stat -r N … < input` feeds the input to the first run only; the others read
 end of file and measure table loading. Reopen it for every run:
@@ -445,7 +446,7 @@ on text with no emphasis, and 99.3% of the `match` pattern VM runs failed.
 
 ### The plan
 
-Four changes, each measured as a prototype and each landing as its own commit, in this
+Four changes, each measured as a prototype and each landed as its own commit, in this
 order. Figures are medians of 15 `perf stat` runs, translation only (table loading
 subtracted), each change on top of the ones before it. The outputs of all three
 regimes and the YAML suite are byte-identical to the baseline.
@@ -463,30 +464,31 @@ them with the input before it sets up the VM. A loop back into the prefix, as in
 supersedes the two-character index key. Forward `en-ueb-g2` −13% instructions, −9%
 cycles; backward and `el` unchanged.
 
-**2. Emphasis only for the classes the text has.** `EmphasisClass::emit` runs every
-emphasis class over every character, spans or not; `en-ueb-g2` defines about ten, and
-each pass asks several sets per character. A class with no span emits nothing, so it
-returns before looking at the text. Forward `en-ueb-g2` −26% cycles, backward −14%,
-`el` unchanged.
+**2. Emphasis only for the classes the text has** (landed, `5c34eb7`).
+`EmphasisClass::emit` runs every emphasis class over every character, spans or not;
+`en-ueb-g2` defines about ten, and each pass asks several sets per character. A class
+with no span emits nothing, so it returns before looking at the text. Forward
+`en-ueb-g2` −26% cycles, backward −14%, `el` unchanged.
 
-**3. One set of the defined characters.** `CharacterClasses::defines` asks each of the
-table's class sets in turn, built-in and user-defined, and since `5963209`
-`is_whitespace` calls it for every character that is not a space. Iterating a `HashMap` in a different order every run,
-`any()` stops after a different number of lookups, which is also the main source of
-the run-to-run noise. `CharacterClasses` keeps the union of its members as it is
-filled, so `defines` is one lookup and `chars()` a clone. Translation within ±2%, table
-loading `en-ueb-g2` −27%.
+**3. One set of the defined characters** (landed, `f0bbe33`).
+`CharacterClasses::defines` asks each of the table's class sets in turn, built-in and
+user-defined, and since `5963209` `is_whitespace` calls it for every character that is
+not a space. Iterating a `HashMap` in a different order every run, `any()` stops after a
+different number of lookups, which is also the main source of the run-to-run noise.
+`CharacterClasses` keeps the union of its members as it is filled, so `defines` is one
+lookup and `chars()` a clone. Translation within ±2%, table loading `en-ueb-g2` −27%.
 
-**4. FxHash for the library's hash maps and sets.** What hashing is left is spread over
-the trie, `FirstCharIndex`, the indicators and the constrainers, and SipHash is built
-to resist keys chosen by an attacker, which these are not: every set and map is filled
-from the table, and the input is only looked up. Swapping every `HashMap` and `HashSet`
-outside the public `metadata` module for `rustc-hash`'s Fx, through a type alias:
-forward `en-ueb-g2` −8% cycles, backward −3%, `el` −11%, table loading `en-ueb-g2`
-−41% (−49% without change 3). The hasher is deterministic, so the noise goes too. The cost
-is a new dependency and an import change in about 30 files. Earlier measurements
-rejected this (see [Measured and rejected](#measured-and-rejected)); they were taken
-while changes 2 and 3 were still to be found.
+**4. FxHash for the library's hash maps and sets** (landed, `f24692c`). What hashing is
+left is spread over the trie, `FirstCharIndex`, the indicators and the constrainers, and
+SipHash is built to resist keys chosen by an attacker, which these are not: every set
+and map is filled from the table, and the input is only looked up. Swapping every
+`HashMap` and `HashSet` in the library for `rustc-hash`'s Fx, through a private module
+of aliases (no public signature mentions a hash type): forward `en-ueb-g2` −8% cycles,
+backward −3%, `el` −11%, table loading `en-ueb-g2` −41% (−49% without change 3). The
+hasher is deterministic, so the noise goes too. The cost is a new dependency and an
+import change in about 30 files. Earlier measurements rejected this (see [Measured and
+rejected](#measured-and-rejected)); they were taken while changes 2 and 3 were still to
+be found.
 
 All four together, against `566df4f`:
 
