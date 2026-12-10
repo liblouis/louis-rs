@@ -142,11 +142,6 @@ impl CharacterDefinition {
         self.dots.values().map(String::as_str)
     }
 
-    /// Whether some character is defined with exactly these dots.
-    pub fn defines_dots(&self, dots: &str) -> bool {
-        self.characters.contains_key(dots)
-    }
-
     fn resolve_implicit_dots(&self, chars: &str) -> Result<String, CompileErrorKind> {
         chars
             .chars()

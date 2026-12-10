@@ -10,7 +10,7 @@ use crate::{
     Direction,
     parser::{
         AnchoredRule, Braille, BrailleChar, BrailleChars, CharacterClass, CharacterClasses,
-        HasDirection, HasNocross, Position, WithClass, WithMatch, in_definition_order,
+        HasDirection, HasNocross, WithClass, WithMatch, in_definition_order,
     },
     translator::{
         CharacterDefinition, ClassConstraints, CompileError, ResolvedTranslation, Rule,
@@ -22,7 +22,7 @@ use crate::{
         indication::{
             Indicator, Indicators, PrecomputedIndications, Rewriter, Rewriters, computer_braille,
             contraction::ContractionSignsBuilder,
-            emphasis,
+            emphasis::{self, BackwardIndicatorsBuilder},
             largesign::LargeSigns,
             lettersign::{self, EndnumLetterSign},
             mode, numeric,
@@ -149,6 +149,7 @@ struct PrimaryTableBuilder {
     computer_braille_indicator: computer_braille::IndicatorBuilder,
     numeric_constrainer: NumericConstrainerBuilder,
     backward_caps: BackwardCapsBuilder,
+    backward_indicators: BackwardIndicatorsBuilder,
     backward_nocontract_constrainer: BackwardNoContractConstrainerBuilder,
     backward_caps_passage: BackwardCapsPassageConstrainer,
     hyphenation_constrainer: HyphenationConstrainerBuilder,
@@ -214,6 +215,7 @@ impl PrimaryTableBuilder {
             computer_braille_indicator: computer_braille::IndicatorBuilder::new(),
             numeric_constrainer: NumericConstrainerBuilder::new(),
             backward_caps: BackwardCapsBuilder::new(),
+            backward_indicators: BackwardIndicatorsBuilder::default(),
             backward_nocontract_constrainer: BackwardNoContractConstrainerBuilder::new(),
             backward_caps_passage: BackwardCapsPassageConstrainer::default(),
             hyphenation_constrainer: HyphenationConstrainerBuilder::new(),
@@ -255,6 +257,16 @@ impl PrimaryTableBuilder {
                 // Backward translation is not case sensitive, so we do not need a separate case
                 // sensitive storage for translations. We can handle them like other rules via the
                 // trie
+                self.backward_indicators.character(
+                    dots,
+                    ResolvedTranslation::new(
+                        dots,
+                        &c.to_string(),
+                        dots.chars().count(),
+                        TranslationStage::Main,
+                        rule.clone(),
+                    ),
+                );
                 self.trie
                     .insert_char(c, dots, direction, TranslationStage::Main, rule)
             }
@@ -296,40 +308,18 @@ impl PrimaryTableBuilder {
     /// typeform, read from the indicators chosen. Only meaningful for
     /// `Direction::Backward`.
     ///
-    /// When the dots are also those of a character that isn't a letter, as with
-    /// `begemphphrase italic 56` and "¨" in the Danish 1993 tables, the indicator is
-    /// only consumed in front of a letter, like `letsign`.
+    /// Where the cells are also a character's, which one they are is decided once the
+    /// rules are chosen, by [`emphasis::BackwardIndicators`].
     fn insert_backward_emphasis_indicator(
         &mut self,
         opcode: &str,
         dots: &str,
         rule: &AnchoredRule,
-        ctx: &TableContext,
         letter_dots: &HashSet<String>,
     ) {
         if Self::backward_indicator_dots_available(opcode, dots, letter_dots) {
-            if ctx.character_definitions().defines_dots(dots) {
-                // An indicator that comes before the emphasized text isn't read right
-                // after a letter either, where the dots are the character: Dutch ⠸ is
-                // begemphword and also `_`, as in "lisa_dirk".
-                let after = match rule.rule {
-                    Rule::Endemphword { .. }
-                    | Rule::Endemph { .. }
-                    | Rule::Endemphphrase {
-                        position: Position::After,
-                        ..
-                    } => None,
-                    _ => Some(Self::not_after_letter()),
-                };
-                self.insert_backward_indicator_between(
-                    dots,
-                    after,
-                    Some(Self::before_letter()),
-                    rule,
-                );
-            } else {
-                self.insert_backward_indicator(dots, rule);
-            }
+            self.insert_backward_indicator(dots, rule);
+            self.backward_indicators.indicator(dots, rule);
         }
     }
 
@@ -421,6 +411,10 @@ impl PrimaryTableBuilder {
                         .map(Rewriter::ContractionSigns),
                     (direction == Direction::Forward && self.largesigns)
                         .then(|| Rewriter::LargeSigns(LargeSigns::new(ctx.character_classes()))),
+                    (direction == Direction::Backward)
+                        .then(|| self.backward_indicators.build(ctx))
+                        .flatten()
+                        .map(Rewriter::BackwardIndicators),
                     (direction == Direction::Backward).then(|| {
                         Rewriter::BackwardCaps(
                             self.backward_caps.build(ctx, self.uppercase_letters),
@@ -1028,7 +1022,6 @@ impl PrimaryTable {
                             "emphletter",
                             &dots.to_string(),
                             rule,
-                            ctx,
                             &letter_dots,
                         );
                     }
@@ -1042,7 +1035,6 @@ impl PrimaryTable {
                             "begemphword",
                             &dots.to_string(),
                             rule,
-                            ctx,
                             &letter_dots,
                         );
                     }
@@ -1056,7 +1048,6 @@ impl PrimaryTable {
                             "endemphword",
                             &dots.to_string(),
                             rule,
-                            ctx,
                             &letter_dots,
                         );
                     }
@@ -1070,7 +1061,6 @@ impl PrimaryTable {
                             "begemphphrase",
                             &dots.to_string(),
                             rule,
-                            ctx,
                             &letter_dots,
                         );
                     }
@@ -1091,7 +1081,6 @@ impl PrimaryTable {
                             "endemphphrase",
                             &dots.to_string(),
                             rule,
-                            ctx,
                             &letter_dots,
                         );
                     }
@@ -1110,7 +1099,6 @@ impl PrimaryTable {
                             "begemph",
                             &dots.to_string(),
                             rule,
-                            ctx,
                             &letter_dots,
                         );
                     }
@@ -1124,7 +1112,6 @@ impl PrimaryTable {
                             "endemph",
                             &dots.to_string(),
                             rule,
-                            ctx,
                             &letter_dots,
                         );
                     }
@@ -3805,6 +3792,52 @@ mod tests {
         assert_eq!(table.translate("⠰⠁⠃"), "ab");
         // not right after a letter, where it is the character, as Dutch ⠸ is `_`
         assert_eq!(table.translate("⠁⠰⠃"), "a¨b");
+    }
+
+    fn backward(rules: &[AnchoredRule]) -> PrimaryTable {
+        let context = TableContext::compile(rules).unwrap();
+        PrimaryTable::compile(rules, Direction::Backward, TranslationStage::Main, &context).unwrap()
+    }
+
+    #[test]
+    fn backward_shared_start_indicator_needs_a_word_after_it() {
+        // as Dutch ⠸, `begemphword` and `_`. spaces.uti makes the blank cell a sign too,
+        // which mustn't make a space count as a word
+        let table = backward(&[
+            parse_rule("space \\s 0"),
+            parse_rule("sign \\x0000 0"),
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase b 12"),
+            parse_rule("sign _ 456"),
+            parse_rule("emphclass italic"),
+            parse_rule("begemphword italic 456"),
+        ]);
+        assert_eq!(table.translate("⠸⠃"), "b");
+        assert_eq!(table.translate("⠁⠀⠸⠃"), "a b");
+        assert_eq!(table.translate("⠸⠀⠃"), "_ b");
+        assert_eq!(table.translate("⠁⠀⠸⠀⠃"), "a _ b");
+        assert_eq!(table.translate("⠸"), "_");
+        // not inside a word
+        assert_eq!(table.translate("⠁⠸⠃"), "a_b");
+    }
+
+    #[test]
+    fn backward_shared_end_indicator_needs_open_emphasis() {
+        // as the Danish 1993 tables, where ⠰ begins and ends a passage and is also "¨"
+        let table = backward(&[
+            parse_rule("space \\s 0"),
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase b 12"),
+            parse_rule("punctuation ¨ 56"),
+            parse_rule("emphclass italic"),
+            parse_rule("begemphphrase italic 56"),
+            parse_rule("endemphphrase italic after 56"),
+        ]);
+        assert_eq!(table.translate("⠰⠁⠀⠃⠰"), "a b");
+        assert_eq!(table.translate("⠰⠁⠀⠃⠰⠀⠁"), "a b a");
+        // nothing open to end
+        assert_eq!(table.translate("⠁⠰"), "a¨");
+        assert_eq!(table.translate("⠁⠰⠀⠃"), "a¨ b");
     }
 
     #[test]

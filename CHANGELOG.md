@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A character in no class counts as a space to the text around it, as in
   liblouis: in UEB, "b" next to an undefined "ª" stands alone and takes
   the grade 1 indicator, and emphasis puts no indicator on "ª" (#110).
+- Back-translation: cells that are both an emphasis indicator and a
+  character are read as the indicator only where it ends emphasis that
+  is open, or starts emphasis at the start of a word that follows, and
+  as the character elsewhere (ADR-0034). Dutch ⠸ before a space is "_"
+  (#89), and the ⠰ that ends a passage in the Danish 1993 tables is no
+  longer "¨".
 
 ## [0.4.2] - 2026-12-05
 

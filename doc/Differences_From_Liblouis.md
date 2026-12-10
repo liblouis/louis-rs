@@ -202,6 +202,20 @@ buffer to overflow and no option to limit the output; `louis check` skips these 
 **Migration path:** a caller that needs a limit can truncate the output, and find the
 input consumed with the position map.
 
+## Emphasis indicators are read without a typeform
+
+Back-translating, liblouis reads `emphletter`, `begemphword`, `endemphword`,
+`begemphphrase` and `endemphphrase` only when the caller passes a typeform buffer;
+without one, their cells are read as the characters that share them, or spelled as
+undefined cells ([liblouis#2183](https://github.com/liblouis/liblouis/issues/2183)).
+louis-rs always reads them, so the text doesn't depend on whether the typeform is asked
+for. Where an indicator's cells are also a character's, it reads them as the indicator
+only where it ends open emphasis, or starts emphasis at the start of a word that follows,
+and as the character elsewhere (ADR-0034): Dutch ⠸⠀⠃ is "_ b", ⠸⠃ an emphasized "b".
+
+**Migration path:** none needed where liblouis is given a typeform buffer. Without one,
+liblouis's text differs where an indicator stands.
+
 ## A word's emphasis ends before the space
 
 Back-translating, an emphasis indicator for a word without an end indicator emphasizes

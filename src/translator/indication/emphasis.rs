@@ -283,57 +283,257 @@ impl Indicator {
     }
 }
 
-/// The emphasis of what the chosen backward `translations` output: an `emphletter`
-/// emphasizes what the next rule writes, a `begemphword` or `begemph` everything up to the
-/// next `space` rule or the matching end, and a `begemphphrase` everything up to its
-/// `endemphphrase`.
-pub fn backward_emphasis(translations: &[ResolvedTranslation]) -> Emphasis {
-    // A small state machine: the classes active for the phrase, for the word and for the
-    // next rule only. The indicators chosen switch them on and off, a space ends the word,
-    // and whatever a translation writes gets the classes active at that point.
-    let mut phrase: HashSet<&str> = HashSet::default();
-    let mut word: HashSet<&str> = HashSet::default();
-    let mut next: HashSet<&str> = HashSet::default();
-    let mut spans = Vec::new();
-    let mut position = 0;
-    for translation in translations {
-        match translation.rule() {
-            Some(Rule::Emphletter { name, .. }) => {
-                next.insert(name);
-            }
-            Some(Rule::Begemphword { name, .. } | Rule::Begemph { name, .. }) => {
-                word.insert(name);
-            }
+/// The emphasis open at a point of a back-translation, from the indicators chosen before
+/// it: the classes active for the phrase, for the word and for the next rule only.
+#[derive(Debug, Default)]
+struct EmphasisState {
+    phrase: HashSet<String>,
+    word: HashSet<String>,
+    next: HashSet<String>,
+}
+
+impl EmphasisState {
+    /// Whether `rule`, an indicator that ends emphasis, has emphasis to end
+    fn ends_something(&self, rule: &Rule) -> bool {
+        match rule {
             // `endemphword` and `endemphphrase` can share their dots (UEB), so like liblouis
             // an end without a word to end ends the phrase
+            Rule::Endemphword { name, .. } | Rule::Endemph { name, .. } => {
+                self.word.contains(name.as_str()) || self.phrase.contains(name.as_str())
+            }
+            Rule::Endemphphrase {
+                name,
+                position: Position::After,
+                ..
+            } => self.phrase.contains(name.as_str()),
+            _ => false,
+        }
+    }
+
+    /// Takes in the translation chosen next, and returns the classes of what it writes
+    fn step(&mut self, translation: &ResolvedTranslation) -> HashSet<String> {
+        match translation.rule() {
+            Some(Rule::Emphletter { name, .. }) => {
+                self.next.insert(name.clone());
+            }
+            Some(Rule::Begemphword { name, .. } | Rule::Begemph { name, .. }) => {
+                self.word.insert(name.clone());
+            }
             Some(Rule::Endemphword { name, .. } | Rule::Endemph { name, .. }) => {
-                if !word.remove(name.as_str()) {
-                    phrase.remove(name.as_str());
+                if !self.word.remove(name.as_str()) {
+                    self.phrase.remove(name.as_str());
                 }
             }
             Some(Rule::Begemphphrase { name, .. }) => {
-                phrase.insert(name);
+                self.phrase.insert(name.clone());
             }
             Some(Rule::Endemphphrase { name, .. }) => {
-                phrase.remove(name.as_str());
+                self.phrase.remove(name.as_str());
             }
             _ => (),
         }
         // a space ends a word's emphasis. liblouis only ends it after writing the space,
         // which so gets the emphasis of the word before it; louis-rs doesn't do that
         if matches!(translation.rule(), Some(Rule::Space { .. })) {
-            word.clear();
+            self.word.clear();
         }
+        if translation.output().is_empty() {
+            return HashSet::default();
+        }
+        let classes = &(&self.phrase | &self.word) | &self.next;
+        self.next.clear();
+        classes
+    }
+}
+
+/// The emphasis of what the chosen backward `translations` output: an `emphletter`
+/// emphasizes what the next rule writes, a `begemphword` or `begemph` everything up to the
+/// next `space` rule or the matching end, and a `begemphphrase` everything up to its
+/// `endemphphrase`.
+pub fn backward_emphasis(translations: &[ResolvedTranslation]) -> Emphasis {
+    let mut state = EmphasisState::default();
+    let mut spans = Vec::new();
+    let mut position = 0;
+    for translation in translations {
         let written = translation.output().chars().count();
-        if written > 0 {
-            for class in &(&phrase | &word) | &next {
-                spans.push(EmphasisSpan::new(class, position..position + written));
-            }
-            next.clear();
+        for class in state.step(translation) {
+            spans.push(EmphasisSpan::new(class, position..position + written));
         }
         position += written;
     }
     spans.into_iter().collect()
+}
+
+fn is_emphasis_indicator(rule: &Rule) -> bool {
+    matches!(
+        rule,
+        Rule::Emphletter { .. }
+            | Rule::Begemphword { .. }
+            | Rule::Endemphword { .. }
+            | Rule::Begemph { .. }
+            | Rule::Endemph { .. }
+            | Rule::Begemphphrase { .. }
+            | Rule::Endemphphrase { .. }
+    )
+}
+
+/// Whether `rule` is an emphasis indicator that ends emphasis, rather than one that starts
+/// it or marks it for a letter. An `endemphphrase` `before` comes before the last word of
+/// the phrase, so it starts that word's emphasis.
+fn ends_emphasis(rule: &Rule) -> bool {
+    matches!(
+        rule,
+        Rule::Endemphword { .. }
+            | Rule::Endemph { .. }
+            | Rule::Endemphphrase {
+                position: Position::After,
+                ..
+            }
+    )
+}
+
+/// Collects, backward, the emphasis indicators and the characters, to find the cells that
+/// are both
+#[derive(Debug, Default)]
+pub struct BackwardIndicatorsBuilder {
+    indicators: HashMap<String, Vec<AnchoredRule>>,
+    characters: HashMap<String, ResolvedTranslation>,
+}
+
+impl BackwardIndicatorsBuilder {
+    pub fn indicator(&mut self, dots: &str, rule: &AnchoredRule) {
+        self.indicators
+            .entry(dots.to_string())
+            .or_default()
+            .push(rule.clone());
+    }
+
+    /// A character definition backward; the first for the same cells is the one read
+    pub fn character(&mut self, dots: &str, translation: ResolvedTranslation) {
+        self.characters
+            .entry(dots.to_string())
+            .or_insert(translation);
+    }
+
+    pub fn build(self, ctx: &TableContext) -> Option<BackwardIndicators> {
+        let mut characters = self.characters;
+        let shared: HashMap<_, _> = self
+            .indicators
+            .into_iter()
+            .filter_map(|(dots, indicators)| {
+                let character = characters.remove(&dots)?;
+                Some((
+                    dots,
+                    SharedCells {
+                        indicators,
+                        character,
+                    },
+                ))
+            })
+            .collect();
+        (!shared.is_empty()).then(|| BackwardIndicators {
+            shared,
+            letters: ctx
+                .character_classes()
+                .get(&CharacterClass::Letter)
+                .unwrap_or_default(),
+        })
+    }
+}
+
+/// Cells that are an emphasis indicator, maybe more than one, and also a character
+#[derive(Debug, Clone)]
+struct SharedCells {
+    /// The indicators, in definition order
+    indicators: Vec<AnchoredRule>,
+    character: ResolvedTranslation,
+}
+
+/// Backward, reads the cells that are both an emphasis indicator and a character as the
+/// one that means something where they stand: an indicator that ends emphasis where
+/// emphasis is open, else one that starts it where a word starts and follows, else the
+/// character. Dutch ⠸ is `begemphword` and `_`: ⠸⠙⠊⠗⠅ is an emphasized "dirk", but in
+/// ⠇⠊⠎⠁⠸⠙⠊⠗⠅ and before a space it is "_".
+#[derive(Debug, Clone)]
+pub struct BackwardIndicators {
+    shared: HashMap<String, SharedCells>,
+    letters: HashSet<char>,
+}
+
+impl BackwardIndicators {
+    pub fn apply(&self, translations: Vec<ResolvedTranslation>) -> Vec<ResolvedTranslation> {
+        let mut state = EmphasisState::default();
+        let mut result: Vec<ResolvedTranslation> = Vec::with_capacity(translations.len());
+        for (i, translation) in translations.iter().enumerate() {
+            let shared = translation
+                .rule()
+                .filter(|rule| is_emphasis_indicator(rule))
+                .and_then(|_| self.shared.get(&translation.input()));
+            let chosen = match shared {
+                Some(shared) => {
+                    self.read(shared, translation, &state, &result, &translations[i + 1..])
+                }
+                None => translation.clone(),
+            };
+            state.step(&chosen);
+            result.push(chosen);
+        }
+        result
+    }
+
+    fn read(
+        &self,
+        shared: &SharedCells,
+        translation: &ResolvedTranslation,
+        state: &EmphasisState,
+        before: &[ResolvedTranslation],
+        after: &[ResolvedTranslation],
+    ) -> ResolvedTranslation {
+        let indicator = |rule: &AnchoredRule| {
+            ResolvedTranslation::new(
+                &translation.input(),
+                "",
+                translation.weight(),
+                translation.stage(),
+                rule.clone(),
+            )
+        };
+        let (ends, starts): (Vec<_>, Vec<_>) = shared
+            .indicators
+            .iter()
+            .partition(|rule| ends_emphasis(&rule.rule));
+        if let Some(end) = ends.iter().find(|rule| state.ends_something(&rule.rule)) {
+            return indicator(end);
+        }
+        if let Some(start) = starts.first()
+            && !self.follows_letter(before)
+            && Self::word_follows(after)
+        {
+            // the start the translation chose, if it chose one
+            return match translation.rule() {
+                Some(rule) if !ends_emphasis(rule) => translation.clone(),
+                _ => indicator(start),
+            };
+        }
+        shared.character.clone().with_input(&translation.input())
+    }
+
+    /// Whether the text written so far ends in a letter
+    fn follows_letter(&self, before: &[ResolvedTranslation]) -> bool {
+        before
+            .iter()
+            .rev()
+            .find_map(|t| t.output().chars().last())
+            .is_some_and(|c| self.letters.contains(&c))
+    }
+
+    /// Whether a word follows: the next translation that writes something is not a space
+    fn word_follows(after: &[ResolvedTranslation]) -> bool {
+        after
+            .iter()
+            .find(|t| !t.output().is_empty())
+            .is_some_and(|t| !matches!(t.rule(), Some(Rule::Space { .. })))
+    }
 }
 
 #[cfg(test)]

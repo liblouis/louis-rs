@@ -186,8 +186,10 @@ what the table says about numbers, and the loop asks it with the history
 the rule chosen rather than on the text. It may insert translations or change them:
 `ContractionSigns` puts a chosen contraction's signs in front of it, `EndnumLetterSign`
 takes the letter sign off in front of an `endnum` and `LargeSigns` drops the spaces between
-two large signs (forward), `BackwardCaps` uppercases after a chosen `capsletter` or
-`begcapsword` and in a capitals passage (backward). A table holds them as `Rewriters`,
+two large signs (forward), `BackwardIndicators` reads cells that are both an emphasis
+indicator and a character as the one that means something where they stand (ADR-0034) and
+`BackwardCaps` uppercases after a chosen `capsletter` or `begcapsword` and in a capitals
+passage (backward). A table holds them as `Rewriters`,
 applied in turn.
 
 **`Rank`, `Precedence`.** How the loop picks between candidates at the same position: a
@@ -251,7 +253,9 @@ Backward translation runs the same machinery over braille, with these difference
   `base uppercase` rules.
 - **Emphasis** comes out as the typeform, `TranslationResult::emphasis`:
   `backward_emphasis` reads the emphasis indicators chosen in the main stage, and the
-  pipeline carries the result over the stages after it with the position map.
+  pipeline carries the result over the stages after it with the position map. Where an
+  indicator's cells are also a character, the `BackwardIndicators` rewriter decides which
+  they are, with the same emphasis state (ADR-0034).
 - **Partial input** (`partialTrans`): no word ends anywhere, so the trie's `EndWord` never
   holds and `ContinuesWord` always does, and `word` and `lowword` rules don't apply.
 

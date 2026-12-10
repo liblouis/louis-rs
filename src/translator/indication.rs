@@ -33,6 +33,8 @@
 //!   `endnum` rule chosen (forward)
 //! * [`largesign::LargeSigns`]: drops the spaces between two `largesign` rules chosen
 //!   (forward), and puts them back (backward)
+//! * [`emphasis::BackwardIndicators`]: reads the cells that are both an emphasis indicator
+//!   and a character as the one that means something where they stand (backward)
 //! * [`uppercase::BackwardCaps`]: capitalizes after a `capsletter`, in the words a
 //!   `begcapsword` starts and in a capitals passage, as written, with the table's
 //!   `base uppercase` (backward)
@@ -243,6 +245,9 @@ pub enum Rewriter {
     EndnumLetterSign(lettersign::EndnumLetterSign),
     /// Drops the spaces between two `largesign`s (forward).
     LargeSigns(largesign::LargeSigns),
+    /// Reads the cells that are both an emphasis indicator and a character as the one that
+    /// means something where they stand (backward), before anything reads the text.
+    BackwardIndicators(emphasis::BackwardIndicators),
     /// Capitalizes after a `capsletter`, in the words a `begcapsword` starts and in a
     /// capitals passage, as written (backward).
     BackwardCaps(uppercase::BackwardCaps),
@@ -257,6 +262,7 @@ impl Rewriter {
             Rewriter::ContractionSigns(a) => a.apply(translations),
             Rewriter::EndnumLetterSign(a) => a.apply(translations),
             Rewriter::LargeSigns(a) => a.apply(translations),
+            Rewriter::BackwardIndicators(a) => a.apply(translations),
             Rewriter::BackwardCaps(a) => a.apply(translations),
             Rewriter::BackwardLargeSigns(a) => a.apply_backward(translations),
         }
