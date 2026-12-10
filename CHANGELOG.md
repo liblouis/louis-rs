@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased] - ReleaseDate
 
 ### Changed
+- Translation is faster for tables with many `match` or `context` rules
+  whose pattern starts with literal characters, such as the UEB tables: a
+  pattern is compared with the input character by character before the
+  regular expression VM runs, so a pattern that fails on its first few
+  characters costs almost nothing (#111).
 - Back-translated capitals are the scopes of the capitals indicators
   applied, each found from its own indicator (ADR-0033). A word after
   `begcapsword` ends at the first character after a letter that is

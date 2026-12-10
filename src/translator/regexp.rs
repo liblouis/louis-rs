@@ -190,6 +190,7 @@ impl Regexp {
         self.emit(&mut instructions, &mut character_classes);
         instructions.push(Instruction::Match(0));
         CompiledRegexp {
+            prefix: literal_prefix(&instructions),
             instructions,
             character_classes,
             translations,
@@ -359,7 +360,7 @@ impl Comparison {
 }
 
 /// Virtual machine instruction set for pattern matching
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Instruction {
     /// Match a single char
     Char(char),
@@ -420,6 +421,42 @@ pub struct CompiledRegexp {
     /// Each match contains a [`Translation`] as a payload. Again, these are
     /// stored separately from the instructions to improve cache locality
     translations: Vec<Translation>,
+    /// The `Char`s and `CaseInsensitiveChar`s every match begins with, see
+    /// [`literal_prefix`]. [`CompiledRegexp::find_anchored`] compares them with the input
+    /// before it sets up the VM: most patterns tried at a position fail on their first
+    /// few characters, and that comparison is far cheaper than a VM run.
+    prefix: Vec<Instruction>,
+}
+
+/// The characters every match of `instructions` begins with: the `Char`s and
+/// `CaseInsensitiveChar`s at the start of the program, past the zero-width captures
+/// between them, up to the first other instruction. The VM starts at the first
+/// instruction and can only go on to the next one until it reaches that other
+/// instruction, so every match passes through all of them in order. Whatever makes part
+/// of a pattern optional or a choice starts with a `Split`, which ends the prefix; a loop
+/// that jumps back into it, as in `(ab)+`, only repeats what is already there.
+fn literal_prefix(instructions: &[Instruction]) -> Vec<Instruction> {
+    instructions
+        .iter()
+        .take_while(|instruction| {
+            matches!(
+                instruction,
+                Instruction::Char(_)
+                    | Instruction::CaseInsensitiveChar(_)
+                    | Instruction::CaptureStart
+                    | Instruction::CaptureEnd
+                    | Instruction::ConsumeStart
+                    | Instruction::ConsumeEnd
+            )
+        })
+        .filter(|instruction| {
+            matches!(
+                instruction,
+                Instruction::Char(_) | Instruction::CaseInsensitiveChar(_)
+            )
+        })
+        .cloned()
+        .collect()
 }
 
 pub type CharacterRange = Range<usize>;
@@ -709,6 +746,19 @@ impl CompiledRegexp {
         at_start: bool,
         fallback_definitions: &CharacterDefinition,
     ) -> Option<ResolvedTranslation> {
+        let mut chars = input.chars();
+        for expected in &self.prefix {
+            let actual = chars.next()?;
+            let matches = match *expected {
+                Instruction::Char(c) => actual == c,
+                Instruction::CaseInsensitiveChar(c) => chars_match_case_insensitive(actual, c),
+                // `literal_prefix` keeps nothing else
+                _ => unreachable!(),
+            };
+            if !matches {
+                return None;
+            }
+        }
         let mut current_threads = ThreadList::new(self.instructions.len());
         let mut next_threads = ThreadList::new(self.instructions.len());
         let mut current = &mut current_threads;
@@ -870,6 +920,54 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn literal_prefix_stops_at_a_branch() {
+        let string = |s: &str| Box::new(Regexp::String(s.to_string()));
+        let prefix = |re: Regexp| re.compile().prefix;
+        let ci = |s: &str| Box::new(Regexp::CaseInsensitiveString(s.to_string()));
+        assert_eq!(
+            prefix(Regexp::Concat(ci("ab"), Box::new(Regexp::Any))),
+            vec![
+                Instruction::CaseInsensitiveChar('a'),
+                Instruction::CaseInsensitiveChar('b')
+            ]
+        );
+        // what follows an alternative isn't in every match
+        assert_eq!(
+            prefix(Regexp::Concat(
+                string("a"),
+                Box::new(Regexp::Either(string("b"), string("c")))
+            )),
+            vec![Instruction::Char('a')]
+        );
+        // `(ab)+` jumps back to its start, but every match still begins with `ab`
+        assert_eq!(
+            prefix(Regexp::OneOrMore(string("ab"))),
+            vec![Instruction::Char('a'), Instruction::Char('b')]
+        );
+        assert_eq!(prefix(Regexp::Optional(string("a"))), vec![]);
+    }
+
+    #[test]
+    fn literal_prefix_rejects_without_changing_matches() {
+        let env = Environment::new();
+        let re = Regexp::Concat(
+            Box::new(Regexp::CaseInsensitiveString("ab".to_string())),
+            Box::new(Regexp::ZeroOrMore(Box::new(Regexp::String(
+                "c".to_string(),
+            )))),
+        )
+        .compile();
+        assert!(re.is_match("ab", &env));
+        assert!(re.is_match("ABcc", &env));
+        assert!(!re.is_match("a", &env));
+        assert!(!re.is_match("ac", &env));
+        assert!(!re.is_match("", &env));
+        let repeated = Regexp::OneOrMore(Box::new(Regexp::String("ab".to_string()))).compile();
+        assert!(repeated.is_match("abab", &env));
+        assert!(!repeated.is_match("ba", &env));
+    }
 
     #[test]
     fn character() {
