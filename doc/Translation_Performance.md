@@ -507,7 +507,7 @@ on text with no emphasis, and 99.3% of the `match` pattern VM runs failed.
 ### The plan
 
 Four changes, each measured as a prototype and each landed as its own commit, in this
-order, and a fifth that a profile after them turned up. Figures are medians of 15 `perf
+order, and four more that profiles after them turned up. Figures are medians of 15 `perf
 stat` runs, translation only (table loading subtracted), each change on top of the ones
 before it. The outputs of all three regimes and the YAML suite are byte-identical to the
 baseline.
@@ -585,7 +585,16 @@ gone. A rule store owned by the pipeline, with an index in each translation, wou
 the reference counting too; it would change every one of the 114 calls to `.rule()` and
 `.origin()`, as each would need the store at hand.
 
-All seven together, against `566df4f` (`codegen-units = 1`, medians of 15):
+**8. Finding a position's patterns without lowercasing** (landed, `1e2ecb4`).
+`FirstCharIndex::candidates` lowercased the character at every position, once per stage,
+through the Unicode tables: 5–7% of `el` at `f16d9c3`. The index now also stores each
+bucket under the uppercase of its character, when that lowercases back to it, and looks
+the character up as it is. Only on a miss, and only for a non-ASCII letter that isn't
+lowercase, does it lowercase: every other character lowercases to itself, so its miss
+stays a miss. A test over all of Unicode checks that property. Forward `en-ueb-g2` −4%
+cycles, backward −2%, `el` −3%.
+
+The first seven together, against `566df4f` (`codegen-units = 1`, medians of 15):
 
 |                      | cycles   | instructions |
 |----------------------|----------|--------------|
@@ -658,13 +667,21 @@ Loading `en-ueb-g2` takes liblouis 5 ms, louis-rs 48 ms, and 26 ms with the four
 changes. The table was measured before change 5. The default profile gives 2.5 times
 here rather than #111's 3.4: the text, its emphasis and the liblouis version differ.
 
-Changes 5 to 7 took another 29% off forward `en-ueb-g2` and 40% off backward, measured
-with `codegen-units = 1` against the state of the "four changes" column. Scaled by that,
-forward would be at about liblouis's speed with the default profile and a little faster
-with LTO, and backward at about 13 times; neither is measured against liblouis yet.
-Loading `en-ueb-g2` takes 56% fewer instructions than at `566df4f`.
+Measured again at `ee7b02a`, with changes 1 to 7, the same way:
 
-Forward, the rest of the gap is mostly allocation (a fresh candidate `Vec` per position,
+| louis-rs ÷ liblouis                   | `ee7b02a`, default profile | + LTO |
+|---------------------------------------|----------------------------|-------|
+| forward `en-ueb-g2`, long calls       | 0.94                       | 0.87  |
+| forward `en-ueb-g2`, 72-char calls    | 1.00                       | 0.92  |
+| forward `el`                          | 0.92                       | 0.82  |
+| backward `en-ueb-g2`                  | 13.0                       | 11.6  |
+
+Forward, louis-rs is now about as fast as liblouis with the default profile, and faster
+with LTO; change 8 came after this measurement. Backward is still 13 times as slow.
+Loading `en-ueb-g2` takes about 26 ms against liblouis's 3.7 ms on this run, so a short
+translation from a cold start is still dominated by loading.
+
+Forward, the remaining cost is mostly allocation (a fresh candidate `Vec` per position,
 candidates cloned with their `String`s and rules), the multipass VM and the trie; see
 [Smaller items still open](#smaller-items-still-open). Two costs are structural and
 deliberate: every candidate at a position is ranked where liblouis takes the first rule
@@ -688,7 +705,7 @@ translations about 5% (parked). Backward (3.22 G): the trie 33%, of it candidate
 14% (parked); `malloc` and `free` about 34%; the multipass stages 25%. `el` (0.91 G):
 the multipass stages 62%, of it pass-through translations about 17% to make and most of
 15% to drop (parked); `FirstCharIndex::candidates` lowercasing non-ASCII characters
-through the Unicode tables, 5–7%. With both parked changes in, the regexp VM is the cost
+through the Unicode tables, 5–7% (change 8). With both parked changes in, the regexp VM is the cost
 forward and the trie backward.
 
 ## Smaller items still open
