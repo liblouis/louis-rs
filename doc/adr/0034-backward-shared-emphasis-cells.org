@@ -1,0 +1,172 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* PROPOSED ADR-0034: Back-translated emphasis indicators that are also characters
+- Deciders :: CE
+- Date :: [2026-12-09 Wed]
+
+Technical Story: [[https://github.com/liblouis/louis-rs/issues/89][#89]], following [[https://github.com/liblouis/louis-rs/issues/88][#88]].
+
+** Context and Problem Statement
+
+Back-translating, louis-rs consumes the cells of an emphasis indicator
+(~emphletter~, ~begemphword~, ~endemphword~, ~begemph~, ~endemph~,
+~begemphphrase~, ~endemphphrase~) and returns the emphasis as the
+typeform. In many tables the same cells are also a character's: Dutch
+⠸ is ~begemphword~ and "_", Danish 1993 ⠰ is ~begemphphrase~,
+~endemphphrase~ and "¨". Across the tables under ~tables/~, 186
+indicator rules in 55 tables share their cells with a character. For
+each occurrence of such cells, back-translation has to decide which
+one they are.
+
+liblouis doesn't decide. Without a typeform buffer it never reads these
+indicators, so the cells are always the character; with one it always
+reads them, so "lisa_dirk" loses its "_" ([[https://github.com/liblouis/liblouis/issues/2183][liblouis#2183]]). louis-rs reads
+emphasis indicators whether or not the caller asks for the typeform,
+so it has to decide.
+
+So far it decided with boundary checks on the indicator's trie entry,
+added one case at a time: a letter or sign follows (taken from
+~letsign~), not right after a letter for the indicators that start
+emphasis (#88), and, proposed for #89, a word follows. The checks look
+at the neighbouring cells, not at what the indicator would do, and they
+are wrong in places:
+
+- an indicator that ends emphasis is read only before a letter, where it
+  rarely stands; the Danish passage ⠰⠁⠀⠃⠰ ends in "¨";
+- with spaces.uti the blank cell is also a sign (~sign \x0000 0~), so
+  "a letter or sign follows" holds before a space: Dutch ⠸⠀⠃ loses its
+  "_" (#89).
+
+How should back-translation read cells that are both an emphasis
+indicator and a character?
+
+** Decision Drivers
+
+- One rule, stated by what the indicators mean, instead of a check per
+  case.
+- Logic that depends on which rule was chosen goes in a rewriter, not in
+  a guess from the cells (~doc/Architecture.md~).
+- The same notion of open emphasis as the typeform, ~backward_emphasis~.
+- No change for cells that are only an indicator, and no change to
+  forward translation.
+- No measurable slowdown.
+
+** Considered Options
+
+1. *Keep the boundary checks* and add the next one (#89: a word
+   follows).
+2. *Follow liblouis*: read these indicators only when the caller asks
+   for the typeform.
+3. *Decide once the rules are chosen.* The trie reads the cells as an
+   indicator, without checks. A rewriter then reads each such indicator
+   as the one that means something where it stands, given the emphasis
+   open at that point and the translations after it, or else as the
+   character.
+
+** Decision Outcome
+
+Chosen option: 3. Option 1 keeps adding checks that guess from the
+cells; option 2 makes the text depend on whether the caller asks for
+the typeform, the behaviour [[https://github.com/liblouis/liblouis/issues/2183][liblouis#2183]] reports.
+
+*** Shape
+
+~BackwardIndicators~ (~src/translator/indication/emphasis.rs~), the
+first backward rewriter, so that ~BackwardCaps~ and the typeform see the
+characters it puts back. At compile time it keeps, for each cell
+sequence that is an emphasis indicator and also a character, the
+indicators in definition order and the character read for those cells.
+Going through the chosen translations with the emphasis state, it
+reads each of them as:
+
+1. an indicator that ends emphasis (~endemphword~, ~endemph~,
+   ~endemphphrase~ ~after~) where emphasis of its class is open;
+2. else an indicator that starts it (~emphletter~, ~begemphword~,
+   ~begemph~, ~begemphphrase~, ~endemphphrase~ ~before~) where the text
+   written so far doesn't end in a letter and the next translation that
+   writes something is not a space;
+3. else the character.
+
+The emphasis state, the phrase, word and next-letter classes open, is
+the state machine of ~backward_emphasis~, now shared by both, so "open"
+means what the typeform reports.
+
+The state is kept as a state machine rather than derived by scanning
+the translations before each point, as ~NumberMode::in_number~ does for
+number mode. Emphasis nests: a word inside a passage, and an
+~endemphword~ with no word open ends the passage (UEB gives them the
+same cells). As scans, whether a passage is open would depend on
+whether a word was open at an earlier point, a scan within a scan, and
+~backward_emphasis~ would either keep its machine, giving two
+definitions of "open", or be rewritten as scopes, as [[file:0033-backward-capitals-scopes.org][ADR-0033]] did for
+capitals. The machine is one pass, its transitions are the meanings of
+the indicators, and it lives in one call: each translation starts from
+an empty state, so a ~Translator~ shared between threads is unaffected.
+
+The trie inserts every emphasis
+indicator without boundary checks;
+~CharacterDefinition::defines_dots~, used only for those checks, is
+removed.
+
+Two choices in rule 2 are not given by the manual:
+
+- *Not right after a letter* (#88): inside a word, a start indicator
+  that is also a character is read as the character, as Dutch
+  ⠇⠊⠎⠁⠸⠙⠊⠗⠅ "lisa_dirk". UEB starts emphasis inside a word, but its
+  indicators are not characters, so this rule doesn't apply to them.
+- *A word follows* is the next translation writing something, other
+  than a space. This is the extent ~backward_emphasis~ gives a word's
+  emphasis, up to the next space; punctuation counts. The cells after
+  the indicator are not consulted.
+
+*** Implementation
+
+- *Results*: no difference in the YAML suite, failing tests included.
+  The suite doesn't exercise these cells: with the rewriter reading
+  every such indicator as its character, the results are the same as
+  well. The behaviour rests on unit tests: Dutch ⠸⠀⠃ is "_ b" and ⠸⠃
+  an emphasized "b"; Danish 1993 ⠰⠁⠀⠃⠰ is an emphasized "a b", where the
+  closing ⠰ was "¨"; ⠁⠰ is "a¨". Both tests fail with the boundary
+  checks.
+- *Cost*: none measurable; the whole suite takes 11 to 14 s before and
+  after.
+
+*** Positive Consequences
+
+- One rule for all shared cells, explained by what the indicators do.
+- An indicator that ends emphasis is read where emphasis is open, not
+  before a letter.
+- The typeform and the reading of the cells use the same state.
+
+*** Negative Consequences
+
+- The rules after a shared cell are chosen while the cell is still
+  taken for an indicator. Backward, the main loop judges a rule by the
+  text written so far: the trie's tests of what comes before a rule
+  (start of word, the class before it), ~NumberMode~ and the match and
+  context rules. An indicator writes nothing, so where the rewriter
+  puts the character back, the rules after it were chosen with no
+  character before them. In ⠁⠸⠃, ⠃ is chosen after "a", as in the
+  middle of a word; read as "a_", a ~begword~ or ~word~ rule for ⠃
+  could have applied. Dutch g0 has no such rules, and the YAML suite
+  shows no case. The boundary checks this replaces decided in the
+  loop and so had no such gap, at the price of guessing from the
+  braille whether a word follows. If a case turns up, the ways out
+  are: decide an end indicator in the loop, as whether emphasis is
+  open depends only on the rules chosen before it, leaving only the
+  start indicator's test of a following word to the rewriter;
+  translate again with each swapped cell fixed as the character; or
+  give the indicator its own cells in the table.
+- Not covered by the YAML suite; a change to it is caught only by the
+  unit tests.
+
+** Links
+
+- [[https://github.com/liblouis/louis-rs/issues/89][#89]], [[https://github.com/liblouis/louis-rs/issues/88][#88]]
+- [[https://github.com/liblouis/liblouis/issues/2183][liblouis#2183]]: back-translation depends on whether a typeform is
+  requested
+- [[file:0033-backward-capitals-scopes.org][ADR-0033]]: back-translated capitals, also a rewriter
+- ~src/translator/indication/emphasis.rs~: ~BackwardIndicators~,
+  ~backward_emphasis~
