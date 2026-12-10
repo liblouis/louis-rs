@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   pattern is compared with the input character by character before the
   regular expression VM runs, so a pattern that fails on its first few
   characters costs almost nothing (#111).
+- Translation is faster for tables with many emphasis classes, such as
+  the UEB tables: a class the text has no emphasis of is no longer looked
+  at character by character (#111).
 - Back-translated capitals are the scopes of the capitals indicators
   applied, each found from its own indicator (ADR-0033). A word after
   `begcapsword` ends at the first character after a letter that is

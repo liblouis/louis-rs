@@ -91,6 +91,13 @@ impl EmphasisClass {
         definition_order: usize,
         result: &mut Vec<(usize, IndicationOrder, ResolvedTranslation)>,
     ) {
+        // Without a span of this class no character is in a run, so there is nothing to
+        // indicate. A table can define many classes (UEB ten) and most text has none of
+        // them, so looking at every character for each class anyway costs a large share
+        // of the translation.
+        if !spans.iter().any(|span| span.class() == self.class_name) {
+            return;
+        }
         let characters = self.characters(chars, spans);
         let indications = self.tiers.indications(&characters);
         for (i, (pos, t)) in indications.iter().enumerate() {
