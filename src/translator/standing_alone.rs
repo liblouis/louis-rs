@@ -7,7 +7,7 @@
 //! the end. In UEB, "(about)" stands alone and is the shortform ⠁⠃, while "!about" does
 //! not and is spelled out.
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use crate::parser::{CharacterClass, CharacterClasses};
 

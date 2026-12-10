@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use crate::translator::context_pattern::{ContextPatterns, ContextPatternsBuilder, split_copied};
 use crate::translator::effect::Environment;

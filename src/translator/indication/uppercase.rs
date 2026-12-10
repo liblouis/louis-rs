@@ -22,7 +22,7 @@ use crate::{
     translator::{ResolvedTranslation, table::TableContext},
 };
 
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use super::class_indicator::ClassIndicator;
@@ -41,8 +41,8 @@ impl IndicatorBuilder {
     pub fn new() -> Self {
         IndicatorBuilder {
             tiers: Tiers::new(),
-            capsmodechars: HashSet::new(),
-            bases: HashMap::new(),
+            capsmodechars: HashSet::default(),
+            bases: HashMap::default(),
         }
     }
 
@@ -484,7 +484,7 @@ mod tests {
     fn capsletter_uppercases_the_next_character_written() {
         let caps = BackwardCapsBuilder::new().build(
             &space_ctx(),
-            HashMap::from([('s', 'S'), ('a', 'A'), ('i', 'İ')]),
+            HashMap::from_iter([('s', 'S'), ('a', 'A'), ('i', 'İ')]),
         );
         // only the first of a digraph rule's output, as in Hungarian "Sz"
         let capsletter = || sign("⠠", "capsletter 6");
@@ -511,7 +511,7 @@ mod tests {
     fn capitals_passage_uppercases_until_its_end() {
         let caps = BackwardCapsBuilder::new().build(
             &space_ctx(),
-            HashMap::from([('a', 'A'), ('b', 'B'), ('c', 'C')]),
+            HashMap::from_iter([('a', 'A'), ('b', 'B'), ('c', 'C')]),
         );
         let space = || text(" ", " ");
         // `after` ends the passage after its last word

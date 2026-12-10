@@ -1,7 +1,7 @@
 //! An efficient bitmap-based character set geared towards fast lookup
 //! for mostly ASCII characters and read-only use.
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 /// A character set, optimised for ascii using a bitmap with a fallback for any other
 /// Unicode character.
@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn contains_ascii_and_fallback() {
         let members = ['a', 'Z', '0', '\0', '\u{7f}', 'ä', '€', '\u{10ffff}'];
-        let set = CharacterSet::from(&HashSet::from(members));
+        let set = CharacterSet::from(&HashSet::from_iter(members));
         for c in members {
             assert!(set.contains(c), "{c:?} should be a member");
         }

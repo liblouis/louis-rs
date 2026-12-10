@@ -15,7 +15,7 @@
 //! digits, `litdigit`s and numeric mode characters for `digit`, the letters for any
 //! other mode.
 
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 
 use crate::{
     parser::{AnchoredRule, CharacterClass, Position},
@@ -40,9 +40,9 @@ pub struct IndicatorBuilder {
 impl IndicatorBuilder {
     pub fn new() -> Self {
         Self {
-            classes: HashMap::new(),
-            bases: HashMap::new(),
-            numeric_mode_chars: HashSet::new(),
+            classes: HashMap::default(),
+            bases: HashMap::default(),
+            numeric_mode_chars: HashSet::default(),
         }
     }
 

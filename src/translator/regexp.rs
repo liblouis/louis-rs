@@ -16,7 +16,8 @@ mod first_char_index;
 
 pub use first_char_index::FirstCharIndex;
 
-use std::{collections::HashSet, ops::Range};
+use crate::collections::HashSet;
+use std::ops::Range;
 
 use character_set::CharacterSet;
 
@@ -1155,7 +1156,7 @@ mod tests {
     #[test]
     fn character_class() {
         let env = Environment::new();
-        let re = Regexp::OneOrMore(Box::new(Regexp::CharacterClass(HashSet::from([
+        let re = Regexp::OneOrMore(Box::new(Regexp::CharacterClass(HashSet::from_iter([
             'a', 'b', 'c',
         ]))))
         .compile();

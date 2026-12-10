@@ -282,11 +282,11 @@ impl Rewriters {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collections::HashSet;
     use crate::{
         parser::{AnchoredRule, CharacterClass, CharacterClasses, RuleParser},
         translator::table::TableContext,
     };
-    use std::collections::HashSet;
 
     fn rule(s: &str) -> AnchoredRule {
         AnchoredRule::new(RuleParser::new(s).rule().unwrap(), None, 0)
@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn precompute_combines_indicators() {
         let mut num_builder = numeric::IndicatorBuilder::new();
-        num_builder.numeric_characters(HashSet::from(['1', '2', '3']));
+        num_builder.numeric_characters(HashSet::from_iter(['1', '2', '3']));
         num_builder.numsign("⠼", &rule("numsign 3456"));
         let numeric = Indicator::Numeric(num_builder.build().unwrap());
 

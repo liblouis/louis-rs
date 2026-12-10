@@ -1,6 +1,7 @@
 //! Store and find simple translation rules using a prefix tree ([Trie](https://en.wikipedia.org/wiki/Trie))
 
-use std::collections::{BTreeMap, HashMap};
+use crate::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::{
     parser::{AnchoredRule, CharacterClass, CharacterClasses, Direction},
@@ -195,7 +196,7 @@ impl Trie {
             lookahead_classes: CharacterClasses::default(),
             lookbehind_classes: CharacterClasses::default(),
             case_sensitive: false,
-            lowercase: HashMap::new(),
+            lowercase: HashMap::default(),
             beg_word: BegWordScanner::default(),
             end_word: EndWordScanner::default(),
             standing_alone: StandingAloneScanner::default(),

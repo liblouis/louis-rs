@@ -8,7 +8,7 @@
 //! its matching algorithm, not its bundled pattern corpus or its
 //! print-text case-folding.
 
-use std::collections::HashMap;
+use crate::collections::HashMap;
 
 /// A parsed hyphenation table: patterns plus the boundary minima
 /// liblouis's `LEFTHYPHENMIN`/`RIGHTHYPHENMIN` header declares.

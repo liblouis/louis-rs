@@ -305,7 +305,7 @@ impl TableContext {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use crate::collections::HashSet;
 
     use super::*;
 
@@ -332,35 +332,35 @@ mod tests {
 
         assert_eq!(
             context.character_classes.get(&CharacterClass::Letter),
-            Some(HashSet::from(['a', 'b', 'c', 'A', 'B']))
+            Some(HashSet::from_iter(['a', 'b', 'c', 'A', 'B']))
         );
         assert_eq!(
             context.character_classes.get(&CharacterClass::Lowercase),
-            Some(HashSet::from(['a', 'b', 'c']))
+            Some(HashSet::from_iter(['a', 'b', 'c']))
         );
         assert_eq!(
             context.character_classes.get(&CharacterClass::Uppercase),
-            Some(HashSet::from(['A', 'B']))
+            Some(HashSet::from_iter(['A', 'B']))
         );
         assert_eq!(
             context.character_classes.get(&CharacterClass::Space),
-            Some(HashSet::from([' ']))
+            Some(HashSet::from_iter([' ']))
         );
         assert_eq!(
             context.character_classes.get(&CharacterClass::Litdigit),
-            Some(HashSet::from(['1']))
+            Some(HashSet::from_iter(['1']))
         );
         assert_eq!(
             context
                 .character_classes
                 .get(&CharacterClass::Seqbeforechars),
-            Some(HashSet::from(['x', 'y', 'z']))
+            Some(HashSet::from_iter(['x', 'y', 'z']))
         );
         assert_eq!(
             context
                 .character_classes
                 .get(&CharacterClass::UserDefined("foo".to_string())),
-            Some(HashSet::from(['a', 'b', 'c']))
+            Some(HashSet::from_iter(['a', 'b', 'c']))
         );
     }
 
@@ -376,7 +376,7 @@ mod tests {
         // a two-cell base has no single cell to carry the class, as in liblouis
         assert_eq!(
             context.dots_classes.get(&CharacterClass::Uppercase),
-            Some(HashSet::from(['⠁']))
+            Some(HashSet::from_iter(['⠁']))
         );
     }
 
@@ -393,15 +393,15 @@ mod tests {
 
         assert_eq!(
             context.dots_classes.get(&CharacterClass::Letter),
-            Some(HashSet::from(['⠕']))
+            Some(HashSet::from_iter(['⠕']))
         );
         assert_eq!(
             context.dots_classes.get(&CharacterClass::Lowercase),
-            Some(HashSet::from(['⠕']))
+            Some(HashSet::from_iter(['⠕']))
         );
         assert_eq!(
             context.dots_classes.get(&CharacterClass::Sign),
-            Some(HashSet::from(['⠐']))
+            Some(HashSet::from_iter(['⠐']))
         );
         assert_eq!(context.dots_classes.get(&CharacterClass::Uppercase), None);
         assert_eq!(context.dots_classes.get(&CharacterClass::Space), None);
@@ -414,7 +414,7 @@ mod tests {
             context
                 .dots_classes
                 .get(&CharacterClass::UserDefined("accent".to_string())),
-            Some(HashSet::from(['⠐']))
+            Some(HashSet::from_iter(['⠐']))
         );
     }
 }

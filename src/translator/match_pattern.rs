@@ -1,6 +1,6 @@
 //! Store and find match rules using a simple regexp engine ([`Regexp`](crate::translator::regexp))
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use crate::parser::{
     AnchoredRule, Attribute, CharacterClass, CharacterClasses, Pattern, Patterns, Side,
@@ -80,7 +80,7 @@ impl Regexp {
     }
 
     fn from_attributes(attributes: &HashSet<Attribute>, ctx: &CharacterClasses) -> Self {
-        let mut characters = HashSet::new();
+        let mut characters = HashSet::default();
         for attr in attributes {
             match attr {
                 Attribute::Class(class) => {

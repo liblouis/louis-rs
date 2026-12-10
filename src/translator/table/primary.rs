@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 
 use super::{
     number_mode::{NumberMode, NumberModeBuilder},
@@ -78,7 +78,7 @@ fn unknown_dots(ch: char) -> Option<String> {
 struct CharacterTranslation(HashMap<char, ResolvedTranslation>);
 impl CharacterTranslation {
     fn new() -> Self {
-        Self(HashMap::new())
+        Self(HashMap::default())
     }
 
     fn insert(&mut self, from: char, translation: ResolvedTranslation) {
@@ -224,7 +224,7 @@ impl PrimaryTableBuilder {
             capsnocont_constrainer: CapsNoContConstrainerBuilder::new(),
             repword_constrainer: RepwordConstrainerBuilder::new(),
             number_mode: NumberModeBuilder::default(),
-            uppercase_letters: HashMap::new(),
+            uppercase_letters: HashMap::default(),
             compbrl_triggers: Vec::new(),
         }
     }
@@ -695,7 +695,7 @@ impl PrimaryTable {
                 })
                 .collect()
         } else {
-            HashSet::new()
+            HashSet::default()
         };
 
         // Backward-only: the dots of the letter definitions, which an indicator's dots
@@ -711,7 +711,7 @@ impl PrimaryTable {
                 })
                 .collect()
         } else {
-            HashSet::new()
+            HashSet::default()
         };
 
         for rule in rules {

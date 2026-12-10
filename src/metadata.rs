@@ -1,7 +1,7 @@
 //! Find tables by the `#+key: value` metadata they carry, instead of by file name.
 
+use crate::collections::{HashMap, HashSet};
 use std::{
-    collections::{HashMap, HashSet},
     fmt, fs,
     path::{Path, PathBuf},
     str::FromStr,
@@ -122,7 +122,7 @@ impl Index {
     /// Derive the index by walking the whole of `search_path` and reading the
     /// metadata out of every table on it.
     fn build(search_path: &SearchPath) -> Result<Self, MetadataError> {
-        let mut index: HashMap<(String, String), HashSet<PathBuf>> = HashMap::new();
+        let mut index: HashMap<(String, String), HashSet<PathBuf>> = HashMap::default();
 
         for dir in search_path.iter() {
             for entry in fs::read_dir(dir)? {

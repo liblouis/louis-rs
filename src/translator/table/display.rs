@@ -5,7 +5,7 @@
 //! translating to braille, first when translating from it. See
 //! [`crate::translator::TranslationPipeline::with_display`].
 
-use std::collections::HashMap;
+use crate::collections::HashMap;
 
 use crate::{
     Direction,
@@ -39,12 +39,12 @@ impl DisplayTable {
     /// table, such as `ru-litbrl.ctb`'s ⠁ with dot 9 for Cyrillic а.
     pub fn unicode_braille() -> DisplayTable {
         DisplayTable {
-            mappings: HashMap::new(),
+            mappings: HashMap::default(),
         }
     }
 
     pub fn compile(rules: &[AnchoredRule], direction: Direction) -> DisplayTable {
-        let mut mappings = HashMap::new();
+        let mut mappings = HashMap::default();
         let rules: Vec<_> = rules.iter().filter(|r| r.is_direction(direction)).collect();
 
         // a display table only takes the `display` rules

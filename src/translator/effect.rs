@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use crate::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EffectKind {
@@ -40,7 +40,7 @@ pub struct Environment(HashMap<u8, u8>);
 
 impl Environment {
     pub fn new() -> Self {
-        Environment(HashMap::new())
+        Environment(HashMap::default())
     }
 
     pub fn get(&self, slot: u8) -> Option<&u8> {

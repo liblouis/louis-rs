@@ -3,7 +3,7 @@
 //! Character classes or character attributes as liblouis also calls them, are named sets of
 //! characters. They are mostly used in regular expressions but also for braille indication.
 
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 
 use crate::parser::braille::{BrailleChar, BrailleChars};
 use crate::translator::CharacterDefinition;

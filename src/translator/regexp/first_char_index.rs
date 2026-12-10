@@ -6,7 +6,7 @@
 //! running the VM at all. The index is a superset: it never drops a pattern that could
 //! match, so it changes how fast a stage finds its candidates, not which it finds.
 
-use std::collections::HashMap;
+use crate::collections::HashMap;
 
 use super::{Bitset, CompiledRegexp, Instruction};
 
@@ -110,8 +110,8 @@ impl CompiledRegexp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collections::HashSet;
     use crate::translator::regexp::Regexp;
-    use std::collections::HashSet;
 
     fn compile(r: Regexp) -> CompiledRegexp {
         r.compile_with_payload(Default::default())
@@ -122,7 +122,7 @@ mod tests {
         let index = FirstCharIndex::new(&[
             compile(Regexp::String("a".into())),
             compile(Regexp::Any),
-            compile(Regexp::CharacterClass(HashSet::from(['a', 'b']))),
+            compile(Regexp::CharacterClass(HashSet::from_iter(['a', 'b']))),
             compile(Regexp::String("b".into())),
         ]);
         assert_eq!(index.candidates("abc"), &[0, 1, 2]);

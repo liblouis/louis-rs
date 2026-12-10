@@ -7,7 +7,7 @@
 
 use crate::{parser::AnchoredRule, translator::ResolvedTranslation};
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 /// A builder for [`Indicator`]
 #[derive(Debug)]
@@ -167,7 +167,7 @@ mod tests {
         // `midendnumericmodechars ,`: "1,2" is one number with one numsign, and a
         // leading "," doesn't start one
         let mut builder = IndicatorBuilder::new();
-        builder.numeric_characters(HashSet::from(['1', '2']));
+        builder.numeric_characters(HashSet::from_iter(['1', '2']));
         builder.numsign("⠼", &rule("numsign 3456"));
         builder.midendnumericmodechars(",");
         let indicator = builder.build().unwrap();
@@ -183,7 +183,7 @@ mod tests {
         // `numericmodechars .,`: a run of them followed by a digit starts the number, so
         // ".7" and ",.7" get the numsign first, a "." followed by a letter doesn't
         let mut builder = IndicatorBuilder::new();
-        builder.numeric_characters(HashSet::from(['7']));
+        builder.numeric_characters(HashSet::from_iter(['7']));
         builder.numsign("⠼", &rule("numsign 3456"));
         builder.numericmodechars(".,");
         let indicator = builder.build().unwrap();
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn precompute_number() {
         let mut builder = IndicatorBuilder::new();
-        builder.numeric_characters(HashSet::from(['1', '2', '3']));
+        builder.numeric_characters(HashSet::from_iter(['1', '2', '3']));
         builder.numsign("⠼", &rule("numsign 3456"));
         builder.numericnocontchars("abc");
         let indicator = builder.build().unwrap();
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn precompute_end_indication() {
         let mut builder = IndicatorBuilder::new();
-        builder.numeric_characters(HashSet::from(['1', '2', '3']));
+        builder.numeric_characters(HashSet::from_iter(['1', '2', '3']));
         builder.numsign("⠼", &rule("numsign 3456"));
         builder.nonumsign("⠰", &rule("nonumsign 56"));
         builder.numericnocontchars("abc");

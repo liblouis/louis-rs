@@ -1,7 +1,7 @@
 //! Define char to string mappings, a _swap_ in liblouis terminolgy
 //!
 //! These are used in the action part of the `context`, `correct` and multipass opcodes.
-use std::collections::HashMap;
+use crate::collections::HashMap;
 
 /// A mapping between characters and strings.
 ///

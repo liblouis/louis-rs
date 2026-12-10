@@ -1,5 +1,6 @@
+use crate::collections::HashSet;
 use crate::parser::{Attribute, CharacterClass, attribute::MatchAttribute};
-use std::{collections::HashSet, iter::Peekable, str::Chars};
+use std::{iter::Peekable, str::Chars};
 
 #[derive(thiserror::Error, Debug, PartialEq)]
 pub enum ParseError {
@@ -192,7 +193,7 @@ impl<'a> PatternParser<'a> {
 
     fn set(&mut self) -> Result<Pattern, ParseError> {
         self.consume('[')?;
-        let mut characters = HashSet::new();
+        let mut characters = HashSet::default();
         while let Some(&c) = self.chars.peek() {
             if c == ']' {
                 break;
@@ -224,7 +225,7 @@ impl<'a> PatternParser<'a> {
         self.consume('%')?;
         let mut attrs = if self.chars.peek() == Some(&'[') {
             self.consume('[')?;
-            let mut attrs = HashSet::new();
+            let mut attrs = HashSet::default();
             while self.chars.peek() != Some(&']') {
                 attrs.insert(self.attribute()?);
             }
@@ -234,7 +235,7 @@ impl<'a> PatternParser<'a> {
             }
             attrs
         } else {
-            HashSet::from([self.attribute()?])
+            HashSet::from_iter([self.attribute()?])
         };
         // `^` inside a `%[...]` set means the same boundary as standalone `^`/`$` (see `Side`),
         // but it's expressed via the shared `Attribute` type rather than `Pattern` itself, since
@@ -374,7 +375,7 @@ mod tests {
     fn attribute() {
         assert_eq!(
             PatternParser::new("%[al.]", Side::Pre).attributes(),
-            Ok(Pattern::Attributes(HashSet::from([
+            Ok(Pattern::Attributes(HashSet::from_iter([
                 Attribute::Class(CharacterClass::Letter),
                 Attribute::Class(CharacterClass::Lowercase),
                 Attribute::Class(CharacterClass::Punctuation)
@@ -382,7 +383,7 @@ mod tests {
         );
         assert_eq!(
             PatternParser::new("%[a]", Side::Pre).attributes(),
-            Ok(Pattern::Attributes(HashSet::from([Attribute::Class(
+            Ok(Pattern::Attributes(HashSet::from_iter([Attribute::Class(
                 CharacterClass::Letter
             ),])))
         );
@@ -400,7 +401,7 @@ mod tests {
         );
         assert_eq!(
             PatternParser::new("%a", Side::Pre).attributes(),
-            Ok(Pattern::Attributes(HashSet::from([Attribute::Class(
+            Ok(Pattern::Attributes(HashSet::from_iter([Attribute::Class(
                 CharacterClass::Letter
             ),])))
         );
@@ -432,7 +433,7 @@ mod tests {
         assert_eq!(
             PatternParser::new("%[u^]", Side::Pre).attributes(),
             Ok(Pattern::AttributesOrBoundary(
-                HashSet::from([Attribute::Class(CharacterClass::Uppercase)]),
+                HashSet::from_iter([Attribute::Class(CharacterClass::Uppercase)]),
                 Side::Pre,
             ))
         );
@@ -450,7 +451,7 @@ mod tests {
     fn set() {
         assert_eq!(
             PatternParser::new("[abc]", Side::Pre).set(),
-            Ok(Pattern::Set(HashSet::from(['a', 'b', 'c'])))
+            Ok(Pattern::Set(HashSet::from_iter(['a', 'b', 'c'])))
         );
         assert_eq!(
             PatternParser::new("[abc", Side::Pre).set(),
@@ -465,11 +466,11 @@ mod tests {
     fn set_with_escape() {
         assert_eq!(
             PatternParser::new(r"[abc\]]", Side::Pre).set(),
-            Ok(Pattern::Set(HashSet::from(['a', 'b', 'c', ']'])))
+            Ok(Pattern::Set(HashSet::from_iter(['a', 'b', 'c', ']'])))
         );
         assert_eq!(
             PatternParser::new(r"[)}\]]", Side::Pre).set(),
-            Ok(Pattern::Set(HashSet::from([')', '}', ']'])))
+            Ok(Pattern::Set(HashSet::from_iter([')', '}', ']'])))
         );
     }
 
@@ -478,7 +479,7 @@ mod tests {
     fn set_with_invalid_escape() {
         assert_eq!(
             PatternParser::new(r"[\a]]", Side::Pre).set(),
-            Ok(Pattern::Set(HashSet::from(['a'])))
+            Ok(Pattern::Set(HashSet::from_iter(['a'])))
         );
     }
 
@@ -508,9 +509,9 @@ mod tests {
         );
         assert_eq!(
             PatternParser::new("([abc])", Side::Pre).group(),
-            Ok(Pattern::Group(Patterns(vec![Pattern::Set(HashSet::from(
-                ['a', 'b', 'c']
-            ))])))
+            Ok(Pattern::Group(Patterns(vec![Pattern::Set(
+                HashSet::from_iter(['a', 'b', 'c'])
+            )])))
         );
         assert_eq!(
             PatternParser::new("()", Side::Pre).group(),
@@ -544,7 +545,7 @@ mod tests {
                     "a".into()
                 )))]),
                 Patterns(vec![Pattern::Optional(Box::new(Pattern::Set(
-                    HashSet::from(['b', 'c'])
+                    HashSet::from_iter(['b', 'c'])
                 )))])
             )]))
         );
@@ -571,7 +572,7 @@ mod tests {
                 Patterns(vec![
                     Pattern::Characters("e".into()),
                     Pattern::AttributesOrBoundary(
-                        HashSet::from([
+                        HashSet::from_iter([
                             Attribute::Class(CharacterClass::Space),
                             Attribute::Class(CharacterClass::Punctuation),
                         ]),

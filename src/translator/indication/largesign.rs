@@ -8,7 +8,7 @@
 //!
 //! [`Indicator`]: super::Indicator
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use crate::parser::{CharacterClass, CharacterClasses, Rule};
 use crate::translator::ResolvedTranslation;

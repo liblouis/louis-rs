@@ -13,7 +13,7 @@
 //!   characters, the letters and `capsmodechars` for capitals, the digits, `litdigit`s and
 //!   numeric mode characters for `digit`, and the letters for any other mode
 
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 
 use super::tiers::{Character, Tiers};
 use crate::translator::ResolvedTranslation;
@@ -89,11 +89,11 @@ mod tests {
 
     #[test]
     fn root_follows_the_base_links() {
-        let bases = HashMap::from([('Å', 'A'), ('A', 'a')]);
+        let bases = HashMap::from_iter([('Å', 'A'), ('A', 'a')]);
         assert_eq!(root(&bases, 'Å'), 'a');
         assert_eq!(root(&bases, 'b'), 'b');
         // a loop ends
-        let bases = HashMap::from([('a', 'b'), ('b', 'a')]);
+        let bases = HashMap::from_iter([('a', 'b'), ('b', 'a')]);
         root(&bases, 'a');
     }
 }

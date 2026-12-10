@@ -58,6 +58,13 @@ and [`metadata`] finds tables by their metadata instead of their file name.
 */
 
 mod braille_encoding;
+/// The hash maps and sets the library uses, with rustc's Fx hasher. SipHash, the default,
+/// resists keys chosen to collide, but every map and set here is filled from the tables,
+/// and the input is only looked up in them. Fx is several times cheaper per lookup, and
+/// it is deterministic, so a translation does the same work on every run.
+mod collections {
+    pub(crate) use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+}
 mod emphasis;
 mod hyphenation;
 pub mod metadata;

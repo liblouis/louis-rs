@@ -9,8 +9,8 @@
 //! * [`Constrainer::Numeric`]: detects digit runs and sets [`Constraint::DontContract`]
 //! * [`Constrainer::ComputerBraille`]: maps computer-braille spans to [`Constraint::UseComp6`]
 
+use crate::collections::HashSet;
 use enumset::{EnumSet, EnumSetType};
-use std::collections::HashSet;
 
 use std::ops::Range;
 
@@ -1333,7 +1333,7 @@ mod tests {
         builder.hyphenator(
             HyphenationTable::parse("UTF-8\nLEFTHYPHENMIN 1\nRIGHTHYPHENMIN 1\n.ab3a\n").unwrap(),
         );
-        builder.letter_characters(HashSet::from(['a', 'b', 'A', 'B']));
+        builder.letter_characters(HashSet::from_iter(['a', 'b', 'A', 'B']));
         let constrainer = builder.build().unwrap();
         let breaks = |input| {
             constrainer
@@ -1366,8 +1366,8 @@ mod tests {
 
     fn numeric_mode_builder() -> NumericConstrainerBuilder {
         let mut builder = NumericConstrainerBuilder::new();
-        builder.numeric_characters(HashSet::from(['1', '2', '3']));
-        builder.word_ends(HashSet::from([' ']));
+        builder.numeric_characters(HashSet::from_iter(['1', '2', '3']));
+        builder.word_ends(HashSet::from_iter([' ']));
         builder.numeric_mode();
         builder.nocontractsign("⠰");
         builder.nonumsign("⠰");
@@ -1434,7 +1434,7 @@ mod tests {
     fn letsign_marks_letters_until_non_letter_cell() {
         let mut builder = BackwardNoContractConstrainerBuilder::new();
         builder.indicator("L");
-        builder.letter_cells(HashSet::from(['a', 'b', 'c']));
+        builder.letter_cells(HashSet::from_iter(['a', 'b', 'c']));
         let c = backward_nocontract_constrainers(builder).precompute(
             "Lab cLc",
             &[],
@@ -1458,8 +1458,8 @@ mod tests {
         // keeps the wordsign "be" off the ⠆ until the word ends
         let mut builder = BackwardNoContractConstrainerBuilder::new();
         builder.indicator("L");
-        builder.letter_cells(HashSet::from(['a', 'b']));
-        builder.space_cells(HashSet::from([' ']));
+        builder.letter_cells(HashSet::from_iter(['a', 'b']));
+        builder.space_cells(HashSet::from_iter([' ']));
         let c = backward_nocontract_constrainers(builder).precompute(
             "La.b b",
             &[],
@@ -1481,8 +1481,8 @@ mod tests {
         let mut builder = BackwardNoContractConstrainerBuilder::new();
         builder.indicator("L");
         builder.rule_dots("Lb");
-        builder.letter_cells(HashSet::from(['a', 'b']));
-        builder.space_cells(HashSet::from([' ']));
+        builder.letter_cells(HashSet::from_iter(['a', 'b']));
+        builder.space_cells(HashSet::from_iter([' ']));
         let c = backward_nocontract_constrainers(builder).precompute(
             "Lb-b La-b",
             &[],
@@ -1504,8 +1504,8 @@ mod tests {
         let mut builder = BackwardNoContractConstrainerBuilder::new();
         builder.indicator("L");
         builder.inword_rule_dots("Lb");
-        builder.letter_cells(HashSet::from(['a', 'b']));
-        builder.space_cells(HashSet::from([' ']));
+        builder.letter_cells(HashSet::from_iter(['a', 'b']));
+        builder.space_cells(HashSet::from_iter([' ']));
         let c = backward_nocontract_constrainers(builder).precompute(
             "aLb-a Lb",
             &[],
@@ -1526,7 +1526,7 @@ mod tests {
         builder.indicator("L");
         builder.caps_indicator("C");
         builder.caps_indicator("CC");
-        builder.letter_cells(HashSet::from(['a', 'b']));
+        builder.letter_cells(HashSet::from_iter(['a', 'b']));
         let c = backward_nocontract_constrainers(builder).precompute(
             "LCCCa b",
             &[],
@@ -1545,7 +1545,7 @@ mod tests {
         let mut builder = BackwardNoContractConstrainerBuilder::new();
         builder.indicator("N");
         builder.indicator("NN");
-        builder.letter_cells(HashSet::from(['a', 'N']));
+        builder.letter_cells(HashSet::from_iter(['a', 'N']));
         let c = backward_nocontract_constrainers(builder).precompute(
             "NNa",
             &[],
@@ -1599,7 +1599,7 @@ mod tests {
     fn nocont_marks_the_whole_word() {
         let mut builder = NoContConstrainerBuilder::new();
         builder.nocont("c@");
-        builder.space_characters(HashSet::from([' ']));
+        builder.space_characters(HashSet::from_iter([' ']));
         let c = Constrainers::new(vec![Constrainer::NoCont(builder.build().unwrap())]).precompute(
             "ab C@D e",
             &[],
@@ -1619,8 +1619,8 @@ mod tests {
     fn capsnocont_marks_from_the_capitals_to_the_end_of_the_word() {
         let mut builder = CapsNoContConstrainerBuilder::new();
         builder.mark_present();
-        builder.uppercase_characters(HashSet::from(['A', 'B']));
-        builder.space_characters(HashSet::from([' ']));
+        builder.uppercase_characters(HashSet::from_iter(['A', 'B']));
+        builder.space_characters(HashSet::from_iter([' ']));
         let c = Constrainers::new(vec![Constrainer::CapsNoCont(builder.build().unwrap())])
             .precompute("aABa Aa", &[], &TranslationOptions::default());
         let marked: Vec<bool> =
@@ -1676,8 +1676,8 @@ mod tests {
     fn joinword_marks_spaces_followed_by_a_letter() {
         let mut builder = JoinConstrainerBuilder::new();
         builder.mark_present();
-        builder.letter_characters(HashSet::from(['a']));
-        builder.space_characters(HashSet::from([' ']));
+        builder.letter_characters(HashSet::from_iter(['a']));
+        builder.space_characters(HashSet::from_iter([' ']));
         let c = Constrainers::new(vec![Constrainer::Join(builder.build().unwrap())]).precompute(
             "a  a . a",
             &[],
@@ -1693,9 +1693,9 @@ mod tests {
         // English "1" is a `digit` and a `litdigit`, so `joinword` joins before it too
         let mut builder = JoinConstrainerBuilder::new();
         builder.mark_present();
-        builder.digit_characters(HashSet::from(['1']));
-        builder.letter_characters(HashSet::from(['1']));
-        builder.space_characters(HashSet::from([' ']));
+        builder.digit_characters(HashSet::from_iter(['1']));
+        builder.letter_characters(HashSet::from_iter(['1']));
+        builder.space_characters(HashSet::from_iter([' ']));
         let c = Constrainers::new(vec![Constrainer::Join(builder.build().unwrap())]).precompute(
             "a 1",
             &[],
@@ -1709,8 +1709,8 @@ mod tests {
     fn joinnum_marks_spaces_followed_by_a_digit() {
         let mut builder = JoinConstrainerBuilder::new();
         builder.mark_present();
-        builder.digit_characters(HashSet::from(['1']));
-        builder.space_characters(HashSet::from([' ']));
+        builder.digit_characters(HashSet::from_iter(['1']));
+        builder.space_characters(HashSet::from_iter([' ']));
         let c = Constrainers::new(vec![Constrainer::Join(builder.build().unwrap())]).precompute(
             "$  1 a $ 1",
             &[],

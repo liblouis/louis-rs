@@ -22,6 +22,7 @@ name = "louis"
 path = "src/lib.rs"
 
 [dependencies]
+rustc-hash = "2"
 thiserror = "2"
 search_path = "0.1.4"
 enumset = "1.1.3"

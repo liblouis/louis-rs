@@ -6,7 +6,7 @@
 //! other cell is skipped. Only rules whose braille is a single cell count, so whatever each
 //! cell can tell you is fixed by the table and worked out once, at compile time.
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use crate::parser::{AnchoredRule, Braille, BrailleChars, Direction, HasDirection, Rule};
 
@@ -20,11 +20,11 @@ pub struct EndWordScanner {
 
 impl EndWordScanner {
     pub fn compile(rules: &[AnchoredRule]) -> Self {
-        let mut space = HashSet::new();
-        let mut letter = HashSet::new();
-        let mut hyphen = HashSet::new();
-        let mut multi_char = HashSet::new();
-        let mut postpunc = HashSet::new();
+        let mut space = HashSet::default();
+        let mut letter = HashSet::default();
+        let mut hyphen = HashSet::default();
+        let mut multi_char = HashSet::default();
+        let mut postpunc = HashSet::default();
         for rule in rules
             .iter()
             .filter(|rule| rule.rule.is_direction(Direction::Backward))

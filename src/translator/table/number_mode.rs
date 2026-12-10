@@ -1,6 +1,6 @@
 //! Back-translated number mode, derived from the translations chosen so far (ADR-0032).
 
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 
 use crate::{
     parser::{AnchoredRule, BrailleChars, Rule},

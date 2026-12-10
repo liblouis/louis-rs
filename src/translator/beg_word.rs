@@ -4,7 +4,7 @@
 //! means a word begins, a letter, digit, math sign or sign means one is under way, and any
 //! other character, such as punctuation, is skipped.
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use crate::parser::{CharacterClass, CharacterClasses};
 
@@ -17,7 +17,7 @@ pub struct BegWordScanner {
 impl BegWordScanner {
     pub fn new(classes: &CharacterClasses) -> Self {
         let space = classes.get(&CharacterClass::Space).unwrap_or_default();
-        let mut word = HashSet::new();
+        let mut word = HashSet::default();
         for class in [
             CharacterClass::Letter,
             CharacterClass::Digit,

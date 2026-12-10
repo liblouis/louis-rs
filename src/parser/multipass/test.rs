@@ -1,6 +1,7 @@
 //! A Parser for the test operand of context and multipass opcodes
+use crate::collections::HashSet;
 use crate::parser::{Attribute, CharacterClass, attribute::ContextAttribute};
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use crate::parser::multipass::{ConversionError, IsLiteral, ParseError, Scanner};
 
@@ -587,7 +588,7 @@ impl<'a> Parser<'a> {
 
     fn attributes(&mut self) -> Result<TestInstruction, ParseError> {
         self.chars.consume('$')?;
-        let mut attrs: HashSet<Attribute> = HashSet::new();
+        let mut attrs: HashSet<Attribute> = HashSet::default();
         while self.chars.peek().filter(|&c| is_attribute(c)).is_some() {
             attrs.insert(self.attribute()?);
         }
@@ -1065,14 +1066,14 @@ mod tests {
         assert_eq!(
             Parser::new("$a").attributes(),
             Ok(TestInstruction::Attributes {
-                attrs: HashSet::from([Attribute::Any]),
+                attrs: HashSet::from_iter([Attribute::Any]),
                 quantifier: None
             })
         );
         assert_eq!(
             Parser::new("$ay").attributes(),
             Ok(TestInstruction::Attributes {
-                attrs: HashSet::from([Attribute::Any, Attribute::ByOrder(3)]),
+                attrs: HashSet::from_iter([Attribute::Any, Attribute::ByOrder(3)]),
                 quantifier: None
             })
         );
@@ -1149,28 +1150,28 @@ mod tests {
         assert_eq!(
             Parser::new("$a ").attributes(),
             Ok(TestInstruction::Attributes {
-                attrs: HashSet::from([Attribute::Any]),
+                attrs: HashSet::from_iter([Attribute::Any]),
                 quantifier: None
             })
         );
         assert_eq!(
             Parser::new("$a.").attributes(),
             Ok(TestInstruction::Attributes {
-                attrs: HashSet::from([Attribute::Any]),
+                attrs: HashSet::from_iter([Attribute::Any]),
                 quantifier: Some(Quantifier::OneOrMore)
             })
         );
         assert_eq!(
             Parser::new("$a3").attributes(),
             Ok(TestInstruction::Attributes {
-                attrs: HashSet::from([Attribute::Any]),
+                attrs: HashSet::from_iter([Attribute::Any]),
                 quantifier: Some(Quantifier::Number(3))
             })
         );
         assert_eq!(
             Parser::new("$a3-5").attributes(),
             Ok(TestInstruction::Attributes {
-                attrs: HashSet::from([Attribute::Any]),
+                attrs: HashSet::from_iter([Attribute::Any]),
                 quantifier: Some(Quantifier::Range(3, 5))
             })
         );
@@ -1247,7 +1248,7 @@ mod tests {
             Parser::new("[$d]").replacement(),
             Ok(TestInstruction::Replace {
                 tests: vec![TestInstruction::Attributes {
-                    attrs: HashSet::from([Attribute::Class(CharacterClass::Digit)]),
+                    attrs: HashSet::from_iter([Attribute::Class(CharacterClass::Digit)]),
                     quantifier: None
                 }]
             })
@@ -1276,7 +1277,7 @@ mod tests {
             Parser::new("$d[\"hello\"]%digitletter").tests(),
             Ok(Test::new(vec![
                 TestInstruction::Attributes {
-                    attrs: HashSet::from([Attribute::Class(CharacterClass::Digit)]),
+                    attrs: HashSet::from_iter([Attribute::Class(CharacterClass::Digit)]),
                     quantifier: None
                 },
                 TestInstruction::Replace {

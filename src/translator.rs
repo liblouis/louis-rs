@@ -1,7 +1,8 @@
 //! A braille translator that uses [liblouis](https://liblouis.io) braille tables
 
+use crate::collections::HashMap;
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::hash_map::Entry,
     path::{Path, PathBuf},
 };
 

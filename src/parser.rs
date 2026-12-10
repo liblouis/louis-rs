@@ -1,7 +1,7 @@
 //! A parser for [liblouis](https://liblouis.io) braille tables
 
+use crate::collections::{HashMap, HashSet};
 use std::{
-    collections::{HashMap, HashSet},
     ffi::OsStr,
     fs::read_to_string,
     io,
@@ -1432,7 +1432,7 @@ impl<'a> RuleParser<'a> {
     }
 
     fn with_matches(&mut self) -> Option<WithMatches> {
-        let mut matches = WithMatches::new();
+        let mut matches = WithMatches::default();
         // TODO: make sure "empmatchbefore empmatchbefore" is not allowed
         while self.tokens.peek() == Some(&"empmatchbefore")
             || self.tokens.peek() == Some(&"empmatchafter")
@@ -2847,7 +2847,7 @@ fn expand_include(
 /// Some rules contradict with each other. Check that not both are defined within the same
 /// table.
 fn check_conflicting_rules(rules: &[AnchoredRule]) -> Result<(), Vec<TableError>> {
-    let mut endmodephrase: HashMap<&str, &Position> = HashMap::new();
+    let mut endmodephrase: HashMap<&str, &Position> = HashMap::default();
     let mut endcapsphrase: Option<&Position> = None;
 
     for rule in rules {
@@ -3095,16 +3095,16 @@ mod tests {
     #[test]
     fn with_matches() {
         assert_eq!(
-            Some(HashSet::from([WithMatch::After])),
+            Some(HashSet::from_iter([WithMatch::After])),
             RuleParser::new("empmatchafter match").with_matches()
         );
         assert_eq!(
-            Some(HashSet::from([WithMatch::Before])),
+            Some(HashSet::from_iter([WithMatch::Before])),
             RuleParser::new("empmatchbefore match").with_matches()
         );
         assert_eq!(None, RuleParser::new("match").with_matches());
         assert_eq!(
-            Some(HashSet::from([WithMatch::After, WithMatch::Before])),
+            Some(HashSet::from_iter([WithMatch::After, WithMatch::Before])),
             RuleParser::new("empmatchbefore empmatchafter match").with_matches()
         );
     }

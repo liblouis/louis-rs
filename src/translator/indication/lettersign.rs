@@ -14,7 +14,7 @@
 //! The letter sign in front of a `contraction` depends on the rule translation picks, not on
 //! the text, so it is added after translation ([`ContractionSigns`](super::contraction::ContractionSigns)).
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use crate::parser::{AnchoredRule, CharacterClass, Rule};
 use crate::translator::{ResolvedTranslation, table::TableContext};
@@ -32,9 +32,9 @@ impl IndicatorBuilder {
     pub fn new() -> Self {
         Self {
             lettersign: None,
-            noletsign_chars: HashSet::new(),
-            noletsignafter_chars: HashSet::new(),
-            noletsignbefore_chars: HashSet::new(),
+            noletsign_chars: HashSet::default(),
+            noletsignafter_chars: HashSet::default(),
+            noletsignbefore_chars: HashSet::default(),
         }
     }
 

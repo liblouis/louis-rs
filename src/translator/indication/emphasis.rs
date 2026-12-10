@@ -7,8 +7,8 @@
 //! The choice of indicator (letter / word / phrase) depends on the full
 //! run context, so the entire decision is made during precompute.
 
+use crate::collections::{HashMap, HashSet};
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
 
 use super::IndicationOrder;
 use super::tiers::{Character, Tiers};
@@ -42,9 +42,9 @@ impl EmphasisClass {
         EmphasisClass {
             class_name,
             tiers,
-            emphmodechars: HashSet::new(),
-            noemphchars: HashSet::new(),
-            letters: HashSet::new(),
+            emphmodechars: HashSet::default(),
+            noemphchars: HashSet::default(),
+            letters: HashSet::default(),
             character_classes: CharacterClasses::default(),
         }
     }
@@ -164,7 +164,7 @@ pub struct IndicatorBuilder {
 impl IndicatorBuilder {
     pub fn new() -> Self {
         Self {
-            classes: HashMap::new(),
+            classes: HashMap::default(),
             class_order: Vec::new(),
         }
     }
@@ -291,9 +291,9 @@ pub fn backward_emphasis(translations: &[ResolvedTranslation]) -> Emphasis {
     // A small state machine: the classes active for the phrase, for the word and for the
     // next rule only. The indicators chosen switch them on and off, a space ends the word,
     // and whatever a translation writes gets the classes active at that point.
-    let mut phrase: HashSet<&str> = HashSet::new();
-    let mut word: HashSet<&str> = HashSet::new();
-    let mut next: HashSet<&str> = HashSet::new();
+    let mut phrase: HashSet<&str> = HashSet::default();
+    let mut word: HashSet<&str> = HashSet::default();
+    let mut next: HashSet<&str> = HashSet::default();
     let mut spans = Vec::new();
     let mut position = 0;
     for translation in translations {

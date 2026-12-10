@@ -1,6 +1,6 @@
 //! Store and find context rules using a simple regexp engine ([`Regexp`](crate::translator::regexp))
 
-use std::collections::HashSet;
+use crate::collections::HashSet;
 
 use log::warn;
 
