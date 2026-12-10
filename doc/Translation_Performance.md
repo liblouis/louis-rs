@@ -450,17 +450,18 @@ order. Figures are medians of 15 `perf stat` runs, translation only (table loadi
 subtracted), each change on top of the ones before it. The outputs of all three
 regimes and the YAML suite are byte-identical to the baseline.
 
-**1. A literal prefix for every compiled pattern.** `FirstCharIndex` picks the patterns
-that can start with the character at hand, but `en-ueb-g2`'s `match` rules are whole
-words (`as`, `and`, `every`, `here`, `there`, …), so at every `a` all the words
-starting with `a` survive: about 12.5 VM runs per input character, nearly all of which
-fail on the second or third character, and each of which first allocates and clears two
-`ThreadList`s. `CompiledRegexp` keeps the `Char`s and `CaseInsensitiveChar`s every
-match begins with (up to the first other instruction, and before any instruction a jump
-leads back to), and `find_anchored` compares them with the input before it sets up the
-VM. This is idea 1 carried past the first character, and it supersedes the two-character
-index key. Forward `en-ueb-g2` −13% instructions, −9% cycles; backward and `el`
-unchanged.
+**1. A literal prefix for every compiled pattern** (landed, `2a3b567`). `FirstCharIndex`
+picks the patterns that can start with the character at hand, but `en-ueb-g2`'s `match`
+rules are whole words (`as`, `and`, `every`, `here`, `there`, …), so at every `a` all
+the words starting with `a` survive: about 12.5 VM runs per input character, nearly all
+of which fail on the second or third character, and each of which first allocates and
+clears two `ThreadList`s. `CompiledRegexp` keeps the `Char`s and `CaseInsensitiveChar`s
+every match begins with, up to the first other instruction, and `find_anchored` compares
+them with the input before it sets up the VM. A loop back into the prefix, as in
+`(ab)+`, only repeats it, and whatever makes a part optional or a choice starts with a
+`Split`, which ends it. This is idea 1 carried past the first character, and it
+supersedes the two-character index key. Forward `en-ueb-g2` −13% instructions, −9%
+cycles; backward and `el` unchanged.
 
 **2. Emphasis only for the classes the text has.** `EmphasisClass::emit` runs every
 emphasis class over every character, spans or not; `en-ueb-g2` defines about ten, and
