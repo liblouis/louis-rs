@@ -1,4 +1,4 @@
-use std::cmp::Reverse;
+use std::{cmp::Reverse, sync::Arc};
 
 use crate::{
     Direction,
@@ -123,7 +123,7 @@ pub struct UnresolvedTranslation {
     output: Vec<TranslationTarget>,
     stage: TranslationStage,
     effects: Vec<Effect>,
-    origin: Option<AnchoredRule>,
+    origin: Option<Arc<AnchoredRule>>,
 }
 
 impl UnresolvedTranslation {
@@ -137,7 +137,7 @@ impl UnresolvedTranslation {
             output: output.to_vec(),
             stage,
             effects: effects.to_vec(),
-            origin: origin.into(),
+            origin: origin.into().map(Arc::new),
         }
     }
 }
@@ -362,8 +362,10 @@ pub struct ResolvedTranslation {
     /// A possibly empty list of [`Effect`]s. These will be applied to the
     /// [`Environment`](crate::translator::effect::Environment) if this Translation is used
     effects: Vec<Effect>,
-    /// Which translation rule was the cause for this translation
-    origin: Option<AnchoredRule>,
+    /// Which translation rule was the cause for this translation. Shared, as every
+    /// translation of a rule, and every candidate the rule yields while translating, is a
+    /// clone of the one made when the table was compiled.
+    origin: Option<Arc<AnchoredRule>>,
 }
 
 /// A subset of translation for which [`Hash`] and [`Eq`] is implemented
@@ -412,7 +414,7 @@ impl ResolvedTranslation {
             offset: 0,
             stage,
             effects: Vec::default(),
-            origin: origin.into(),
+            origin: origin.into().map(Arc::new),
         }
     }
 
@@ -492,8 +494,16 @@ impl ResolvedTranslation {
         self.offset
     }
 
-    pub fn origin(&self) -> Option<AnchoredRule> {
-        self.origin.clone()
+    pub fn origin(&self) -> Option<&AnchoredRule> {
+        self.origin.as_deref()
+    }
+
+    /// This translation, as caused by the rule `other` came from
+    pub fn with_origin_of(self, other: &ResolvedTranslation) -> Self {
+        Self {
+            origin: other.origin.clone(),
+            ..self
+        }
     }
 
     /// The rule this translation came from, borrowed. Prefer this over

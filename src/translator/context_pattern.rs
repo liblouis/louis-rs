@@ -434,8 +434,9 @@ pub fn split_copied(
                 &copied_output(c, definitions),
                 1,
                 t.stage(),
-                t.origin(),
+                None,
             )
+            .with_origin_of(&t)
         })
         .collect();
     let copied_len: usize = steps.iter().map(|s| s.output().chars().count()).sum();

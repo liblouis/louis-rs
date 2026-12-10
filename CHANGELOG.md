@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   input or output no longer copies it, and back-translation asks whether a
   character is a digit with one lookup instead of looking at every
   `litdigit` rule (#111).
+- Translation and back-translation are faster: a translation shares the
+  rule it came from instead of carrying its own copy, so the candidates
+  considered at each position no longer copy their rules (#111).
 - Back-translated capitals are the scopes of the capitals indicators
   applied, each found from its own indicator (ADR-0033). A word after
   `begcapsword` ends at the first character after a letter that is
