@@ -11,7 +11,8 @@ disproven ground.
 Ideas 2 and 3 have landed. Idea 1 is superseded by idea 2, and its reject comes back,
 past the first character, as change 1 of #111. Idea 4 is still a sketch.
 [#111](#111--en-ueb-g2-against-liblouis) records the next round: four changes, measured
-as prototypes and landed one at a time (`2a3b567`, `5c34eb7`, `f0bbe33`, `f24692c`).
+as prototypes and landed one at a time (`2a3b567`, `5c34eb7`, `f0bbe33`, `f24692c`), and
+a fifth found in the profile after them (`919dc5a`).
 
 ## Measuring
 
@@ -447,9 +448,10 @@ on text with no emphasis, and 99.3% of the `match` pattern VM runs failed.
 ### The plan
 
 Four changes, each measured as a prototype and each landed as its own commit, in this
-order. Figures are medians of 15 `perf stat` runs, translation only (table loading
-subtracted), each change on top of the ones before it. The outputs of all three
-regimes and the YAML suite are byte-identical to the baseline.
+order, and a fifth that a profile after them turned up. Figures are medians of 15 `perf
+stat` runs, translation only (table loading subtracted), each change on top of the ones
+before it. The outputs of all three regimes and the YAML suite are byte-identical to the
+baseline.
 
 **1. A literal prefix for every compiled pattern** (landed, `2a3b567`). `FirstCharIndex`
 picks the patterns that can start with the character at hand, but `en-ueb-g2`'s `match`
@@ -490,7 +492,19 @@ import change in about 30 files. Earlier measurements rejected this (see [Measur
 rejected](#measured-and-rejected)); they were taken while changes 2 and 3 were still to
 be found.
 
-All four together, against `566df4f`:
+**5. ASCII lowercasing without the Unicode tables** (landed, `919dc5a`). A profile of
+`1424a54`, after the first four had landed, still put `find_anchored` at 43% of forward
+`en-ueb-g2` translation instructions: 2.5 million calls, 1.1 million of them from
+multipass `context` patterns at about 600 instructions each, 1.4 million from `match`
+patterns at about 300, and 40% of them past the prefix. Most of its own cycles went to
+`chars_match_case_insensitive`, which called `to_lowercase` twice per comparison, once
+to count the characters of the mapping and once to take the first, each a lookup in the
+Unicode tables. An ASCII character is now lowercased directly, any other looked up once.
+Forward `en-ueb-g2` −8% instructions, −9% cycles; backward and `el` unchanged. The
+profile had put the lowercasing at about 14% of the run; part of that was samples
+attributed to the instructions after each call.
+
+The first four together, against `566df4f`:
 
 |                      | cycles   | instructions |
 |----------------------|----------|--------------|
@@ -531,8 +545,8 @@ characters, translation cycles with table loading subtracted, medians of 15 runs
 | backward `en-ueb-g2`                  | 30                         |       |              | 21                 |
 
 Loading `en-ueb-g2` takes liblouis 5 ms, louis-rs 48 ms, and 26 ms with the four
-changes. The default profile gives 2.5 times here rather than #111's 3.4: the text,
-its emphasis and the liblouis version differ.
+changes. The table was measured before change 5. The default profile gives 2.5 times
+here rather than #111's 3.4: the text, its emphasis and the liblouis version differ.
 
 Forward, the rest of the gap is mostly allocation (a fresh candidate `Vec` per position,
 candidates cloned with their `String`s and rules), the multipass VM and the trie; see
