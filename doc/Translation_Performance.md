@@ -8,7 +8,10 @@ Everything here is measured, including the things that turned out not to work. E
 idea records its own numbers so a future attempt can tell whether it is re-treading
 disproven ground.
 
-Ideas 2 and 3 have landed. Idea 1 is superseded by idea 2. Idea 4 is still a sketch.
+Ideas 2 and 3 have landed. Idea 1 is superseded by idea 2, and its reject comes back,
+past the first character, as change 1 of #111. Idea 4 is still a sketch.
+[#111](#111--en-ueb-g2-against-liblouis) lays out the next round: four changes, measured
+as prototypes, to land one at a time.
 
 ## Measuring
 
@@ -33,17 +36,25 @@ exactly that way.
 
 ### What the input actually looks like
 
-A static scan of the 323 top-level `.ctb`/`.utb`/`.tbl` tables (includes expanded,
-counting the characters named by character-definition and `attribute` opcodes) puts
-the character classes at 32 560 ASCII members against 316 962 non-ASCII ones. Only
-six tables are ≤10% non-ASCII on their text side; 166 are over 50%. The median table
-is `my-g1.utb` at 74 ASCII and 338 non-ASCII members.
+A static scan of the 329 top-level `.ctb`/`.utb`/`.tbl` tables (December 2026),
+includes expanded, counting each distinct character a table names in a
+character-definition or `attribute` opcode once, and leaving out the braille cells
+U+2800..U+28FF, finds 25 630 ASCII against 308 340 non-ASCII characters. Of the 326
+tables that name any (`it-it-comp6.utb` and `th-g2.ctb` don't load, `unicode-braille.utb`
+names only cells), two are ≤10% non-ASCII, `en-nabcc.utb` and `en-us-comp8.ctb`; 287
+are over 50%. The median table is `de-g2.ctb` at 76 ASCII and 250 non-ASCII
+characters.
 
 And backward translation needs no survey: its classes are dot patterns, so they are
 non-ASCII by construction, in every table.
 
 So ASCII input is the exception, not the rule. `en-ueb-g2` forward is close to the
-best case louis-rs will ever see.
+best case for anything that keys on ASCII, such as idea 3's bitmap, and a figure
+measured only there says little about the other two regimes. That is why
+[#111](#111--en-ueb-g2-against-liblouis), which starts from an `en-ueb-g2` forward
+report, gives every figure for all three. Against liblouis it is not the best case
+overall: there `el` forward comes closest and backward translation is furthest behind
+(see [Where this leaves #111](#where-this-leaves-111)).
 
 ### Profiling
 
@@ -76,10 +87,30 @@ perf record -e cpu-clock:u --call-graph fp -o long.data target/release/louis tra
 perf report -i long.data --children --stdio -g none
 ```
 
+### Noise
+
+Instruction counts are not reproducible from run to run. `std`'s `RandomState` seeds
+SipHash afresh in every process, so how long a hash lookup probes, and in what order a
+`HashMap` iterates, changes with every run. Forward `en-ueb-g2` on the same binary and
+input varied by up to ±8% in `instructions:u` (Greek through `el` barely moved). A
+single callgrind run carries the same noise. Most of it came from one lookup that
+iterates a `HashMap` (change 3 of [#111](#111--en-ueb-g2-against-liblouis)), and the
+rest goes with a deterministic hasher (change 4). Until both have landed, compare
+medians of at least 15 runs. Either way, subtract a run on a one-character input to
+take table loading out.
+
+`perf stat -r N … < input` feeds the input to the first run only; the others read
+end of file and measure table loading. Reopen it for every run:
+
+```sh
+perf stat -r 15 -e instructions:u,cycles:u sh -c 'target/release/louis translate en-ueb-g2.ctb < input.txt > /dev/null'
+```
+
 ## Where the time goes
 
 Callgrind, forward `en-ueb-g2`, before any of the work below (2.98 G instructions for
-20 paragraph translations):
+20 paragraph translations). For the profile after ideas 2 and 3, see
+[#111](#where-the-time-went):
 
 |                                                                  | share |
 |------------------------------------------------------------------|-------|
@@ -138,7 +169,7 @@ What is left forward grows linearly, about 14 µs per character with `de-g0.utb`
 is in `MultipassTable`, 87% in `ContextPatterns::find`: `de-g0.utb` has 446 `correct`
 rules and 31 `pass2` rules, each run at every position. That is idea 2's ground, for
 `context` rules; see [Measured and rejected](#measured-and-rejected) for what it is
-worth.
+worth. These figures predate idea 2, which has since landed.
 
 ## Idea 1 — reject a pattern by its first character
 
@@ -223,7 +254,12 @@ Two things that are load-bearing:
 
 ### Result
 
-−28% on forward `en-ueb-g2`, on top of idea 1.
+−28% on forward `en-ueb-g2`, on top of idea 1, on the branch. What landed (`50f33f6`)
+is idea 2 without idea 1's reject. Measured on 116 000 characters with the literal
+prefix of [#111](#111--en-ueb-g2-against-liblouis) in place, turning the index off
+costs 0.40 s → 1.05 s forward `en-ueb-g2` and 14.7 s → 36.8 s for the YAML suite: the
+prefix does not make the index redundant, as patterns that begin with a class or an
+alternative have no literal prefix at all.
 
 ### Precedent
 
@@ -240,8 +276,9 @@ Rules longer than one character go into `table->forRules[hash]` buckets
 `otherRules` list, and `lou_translateString` looks up
 `forRules[_lou_stringHash(&input->chars[pos], 1, table)]` and walks only that bucket.
 So the C implementation has always done this — and it keys on the first **two**
-characters. Widening our index key from one character to two is the obvious cheap
-follow-up.
+characters. Widening our index key from one character to two was the obvious cheap
+follow-up; the literal prefix of [#111](#111--en-ueb-g2-against-liblouis) goes further,
+comparing every literal character a pattern starts with.
 
 Outside braille: Hyperscan selects candidate patterns out of thousands with
 literal prefilters (Teddy/FDR) before confirming with an automaton, and Snort and
@@ -251,9 +288,9 @@ survivors.
 
 ## Idea 3 — an inline bitmap for character-class membership
 
-**Landed on `main`** as `src/translator/regexp/character_set.rs`, without ideas 1 and 2.
-Read the Result section below before quoting a number: taken alone it is a
-forward-translation win only, and the branch's figures are not the ones `main` gets.
+**Landed on `main`** as `src/translator/regexp/character_set.rs`, before idea 2 and
+without idea 1. Read the Result section below before quoting a number: taken alone it
+is a forward-translation win only, and the branch's figures are not the ones `main` got.
 
 `Instruction::Class`/`NotClass` tested membership in a `HashSet<char>` for every
 thread of every match attempt, and hashing a `char` with the default SipHash was ~10%
@@ -297,10 +334,10 @@ translation, and costs ~2% of forward plus a conditionally-present field on a st
 enough that the complexity isn't justified.
 
 Keep the fallback `Vec` to the *non-ASCII* members only, rather than every member as the
-`regexp-prefilter` branch does. The branch stores all of them because its
-`first_char_index` needs `chars()` to be the complete set; where that requirement is
-absent, dropping the ASCII members shortens every binary search and is worth 3% of
-backward and 3% of Greek.
+`regexp-prefilter` branch did so that its `first_char_index` could take `chars()` as the
+complete set. Dropping the ASCII members shortens every binary search and is worth 3% of
+backward and 3% of Greek; the `FirstCharIndex` that landed gets the complete set from
+`members()`, which adds the ASCII members from the bitmap.
 
 ### Precedent
 
@@ -380,9 +417,143 @@ a lexer — many patterns, anchored at the current position, longest-and-highest
 priority match wins, consume it, repeat — which is a good sign this is the right
 shape rather than a clever detour.
 
+## #111 — `en-ueb-g2` against liblouis
+
+[#111](https://github.com/liblouis/louis-rs/issues/111) compares louis-rs 0.4.2 with
+liblouis 3.38.0 on the 7 051 forward `en-ueb-g2` translations PreTeXt makes for one
+article: 1.33 s against 0.39 s, 3.4 times as long. The ratio holds from short calls
+to long ones (about 2.5 µs against 0.77 µs per character), so the cost is in the
+translation loop, not in a fixed cost per call. Building with `lto = "fat"` and
+`codegen-units = 1` took 21% off, leaving a factor of 2.7.
+
+### Where the time went
+
+Callgrind on `566df4f`, forward `en-ueb-g2`, 116 000 characters of English prose
+(liblouis's `NEWS`, four lines per call), `codegen-units = 1`. One run, so ±8% (see
+[Noise](#noise)). Shares are of translation, 4.62 G instructions, table loading left
+out:
+
+|                                                         | share |
+|---------------------------------------------------------|-------|
+| `match` patterns in the main stage (regexp VM)          | 27%   |
+| multipass stages (18% in `ContextPatterns::find`)       | 27%   |
+| `Indicators::precompute`                                | 22%   |
+| trie lookup                                             | 11%   |
+
+Two of these were not doing useful work. Most of `Indicators::precompute` was emphasis
+on text with no emphasis, and 99.3% of the `match` pattern VM runs failed.
+
+### The plan
+
+Four changes, each measured as a prototype and each landing as its own commit, in this
+order. Figures are medians of 15 `perf stat` runs, translation only (table loading
+subtracted), each change on top of the ones before it. The outputs of all three
+regimes and the YAML suite are byte-identical to the baseline.
+
+**1. A literal prefix for every compiled pattern.** `FirstCharIndex` picks the patterns
+that can start with the character at hand, but `en-ueb-g2`'s `match` rules are whole
+words (`as`, `and`, `every`, `here`, `there`, …), so at every `a` all the words
+starting with `a` survive: about 12.5 VM runs per input character, nearly all of which
+fail on the second or third character, and each of which first allocates and clears two
+`ThreadList`s. `CompiledRegexp` keeps the `Char`s and `CaseInsensitiveChar`s every
+match begins with (up to the first other instruction, and before any instruction a jump
+leads back to), and `find_anchored` compares them with the input before it sets up the
+VM. This is idea 1 carried past the first character, and it supersedes the two-character
+index key. Forward `en-ueb-g2` −13% instructions, −9% cycles; backward and `el`
+unchanged.
+
+**2. Emphasis only for the classes the text has.** `EmphasisClass::emit` runs every
+emphasis class over every character, spans or not; `en-ueb-g2` defines about ten, and
+each pass asks several sets per character. A class with no span emits nothing, so it
+returns before looking at the text. Forward `en-ueb-g2` −26% cycles, backward −14%,
+`el` unchanged.
+
+**3. One set of the defined characters.** `CharacterClasses::defines` asks each of the
+table's class sets in turn, built-in and user-defined, and since `5963209`
+`is_whitespace` calls it for every character that is not a space. Iterating a `HashMap` in a different order every run,
+`any()` stops after a different number of lookups, which is also the main source of
+the run-to-run noise. `CharacterClasses` keeps the union of its members as it is
+filled, so `defines` is one lookup and `chars()` a clone. Translation within ±2%, table
+loading `en-ueb-g2` −27%.
+
+**4. FxHash for the library's hash maps and sets.** What hashing is left is spread over
+the trie, `FirstCharIndex`, the indicators and the constrainers, and SipHash is built
+to resist keys chosen by an attacker, which these are not: every set and map is filled
+from the table, and the input is only looked up. Swapping every `HashMap` and `HashSet`
+outside the public `metadata` module for `rustc-hash`'s Fx, through a type alias:
+forward `en-ueb-g2` −8% cycles, backward −3%, `el` −11%, table loading `en-ueb-g2`
+−41% (−49% without change 3). The hasher is deterministic, so the noise goes too. The cost
+is a new dependency and an import change in about 30 files. Earlier measurements
+rejected this (see [Measured and rejected](#measured-and-rejected)); they were taken
+while changes 2 and 3 were still to be found.
+
+All four together, against `566df4f`:
+
+|                      | cycles   | instructions |
+|----------------------|----------|--------------|
+| forward `en-ueb-g2`  | −39%     | −46%         |
+| backward `en-ueb-g2` | −18%     |              |
+| forward `el`         | −11%     |              |
+
+**The release profile** is a separate decision. `lto = "fat"` and `codegen-units = 1`
+were worth 21% in #111, but a profile only applies to the workspace being built: it
+speeds up the CLI and the benchmarks, not louis-py, which needs its own, nor
+`cargo install louis-cli`, as the published package does not carry the workspace
+profile.
+
+### Considered and ruled out
+
+- **Dropping `FirstCharIndex` once the prefix exists.** Measured: 2.6 times slower
+  forward, 2.5 times for the suite (see [idea 2](#idea-2--index-the-patterns-by-first-character)).
+  The index decides which patterns to try, the prefix how quickly a tried one fails.
+- **A trie over the literal prefixes, replacing both.** It would never produce the
+  candidates the prefix now rejects, but after change 1 that rejection is cheap, and
+  the multipass `context` patterns that remain expensive mostly begin with a class, so
+  they have no literal prefix to index.
+- **A structure for small sets in place of the hash sets** (`CharacterSet`'s bitmap, or
+  a `Vec`). After change 4, the hashing left during translation is 4–6% of the samples,
+  over about eight call sites, several of them maps rather than sets. At most ~2%, for
+  some 50 lookups in 12 files.
+
+### Where this leaves #111
+
+Against liblouis 3.40.0 built with `-O2` (`lou_translate`), on the same 116 000
+characters, translation cycles with table loading subtracted, medians of 15 runs:
+
+| louis-rs ÷ liblouis                   | `566df4f`, default profile | + LTO | four changes | four changes + LTO |
+|---------------------------------------|----------------------------|-------|--------------|--------------------|
+| forward `en-ueb-g2`, long calls       | 2.47                       | 2.10  | 1.41         | 1.20               |
+| forward `en-ueb-g2`, 72-char calls    | 2.61                       | 2.17  | 1.48         | 1.26               |
+| forward `el`                          | 1.34                       |       |              | 1.06               |
+| backward `en-ueb-g2`                  | 30                         |       |              | 21                 |
+
+Loading `en-ueb-g2` takes liblouis 5 ms, louis-rs 48 ms, and 26 ms with the four
+changes. The default profile gives 2.5 times here rather than #111's 3.4: the text,
+its emphasis and the liblouis version differ.
+
+Forward, the rest of the gap is mostly allocation (a fresh candidate `Vec` per position,
+candidates cloned with their `String`s and rules), the multipass VM and the trie; see
+[Smaller items still open](#smaller-items-still-open). Two costs are structural and
+deliberate: every candidate at a position is ranked where liblouis takes the first rule
+that applies, and the indicators are precomputed over the whole input, which keeps
+`trace` free of mutable state. On tables with many `context`, `correct` and
+`pass2`–`pass4` rules louis-rs can be the faster of the two, as liblouis tries all of
+them at every position (see [idea 1](#idea-1--reject-a-pattern-by-its-first-character)).
+
+Backward is a different problem: about half of its time is `malloc`, `free` and
+`memmove`, from cloning `ResolvedTranslation`s out of the trie, and the trie lookup is
+another 10%. A cell sequence matches far more rules backward than a word does forward.
+This reopens the clone item under [Measured and rejected](#measured-and-rejected).
+
+### What is left
+
+Multipass `ContextPatterns::find` (about a quarter of forward `en-ueb-g2`) and the trie.
+Idea 4 is the structural answer to the first. Backward, the candidate clones.
+
 ## Smaller items still open
 
-Shares are of translation time after ideas 1–3, from the callgrind profile.
+Shares are of translation time after ideas 1–3, from the callgrind profile of the
+`regexp-prefilter` branch, so they are approximate for `main`.
 
 - **`Thread` carries a redundant consumed span** (4-10%, wall clock rather than a
   profile share). Separating what a regexp captures from what it consumes (`9d9bc2b`)
@@ -429,14 +600,17 @@ let (offset, length) = match self.consumed {
   to clone is not the answer, though — that was measured and is disproven below. What
   is left is the two `String`s and the `Vec<Effect>`. The `rule()` borrow in `7c79e6e`
   took care of the two worst individual offenders, in `trace`'s candidate filters, for
-  0.7–2.9%.
+  0.7–2.9%. That verdict is for forward translation; backward, the clones dominate (see
+  the reopened entry below).
 - **VM scratch buffers** (~3%). Two `ThreadList`s are built per `find_anchored` and
   `memset` is still 3.3%. Needs actual reuse across calls; shrinking the inline
-  capacity from 64 to 32 was measured as noise. Prerequisite for idea 4.
+  capacity from 64 to 32 was measured as noise. Prerequisite for idea 4. Change 1 of
+  #111 skips most of these setups for `match` patterns, so re-measure before building.
 - **`translate()` string clones** (~1%). `self.trace(…).iter().map(|t| t.output())`
   clones every output `String`; `push_str` into one `String` instead. One line.
-- **Two-character index key** (unmeasured). Follow liblouis's `_lou_stringHash` and
-  key `FirstCharIndex` on the first two characters instead of one.
+- **Two-character index key.** Superseded by the literal prefix of
+  [#111](#111--en-ueb-g2-against-liblouis), which compares every literal character a
+  pattern starts with, not just two.
 - **`u16` VM indexes** (2-5%, wall clock). `Split(usize, usize)` makes every
   `Instruction` 24 bytes; with `u16` instruction, class and translation indexes it is 8.
   The longest program the suite compiles has 510 instructions. `en-ueb-g2` word,
@@ -468,6 +642,12 @@ Do not re-attempt these without a reason to think something has changed.
   class as small as the space characters a `Vec` beats any hash. What did matter:
   `CharacterClasses::is_whitespace` cloned the whole set of space characters at every
   call (fixed in `c73f1e6`).
+
+  **Revisited for #111**, with a reason: those measurements were taken while two costs
+  that hash per character dominated, the emphasis classes and
+  `CharacterClasses::defines`, and before the noise above was known. With those removed
+  it is worth 3–11% of translation cycles and 41% of `en-ueb-g2`'s table loading; see
+  [#111](#111--en-ueb-g2-against-liblouis).
 - **Splitting the input into words to look for the `compbrl` triggers.** Readable, but
   2.5 times slower than #63's scan: it asks every character whether it is a space,
   and runs `str::contains` for every word and trigger, each of which sets up a
@@ -510,7 +690,13 @@ Do not re-attempt these without a reason to think something has changed.
   6.75/6.68 s). Two workloads on purpose: the criterion bench is regexp-dominated by
   design, the dictionary harness leans on the trie. Neither can see the clone.
 
-  So don't do this for the clone's sake. If it is ever wanted for another reason, the
+  **Reopened for backward translation (#111).** Neither workload above was backward.
+  Backward `en-ueb-g2` on 116 000 cells, with the changes of #111 and LTO, spends about
+  half its time in `malloc`, `free` and `memmove`, with
+  `ResolvedTranslation::clone` at 11% inclusive, and is 21 times as slow as liblouis.
+  The upper-bound experiment above should be repeated there before anything is built.
+
+  Forward, don't do this for the clone's sake. If it is ever wanted for another reason, the
   shape is: tables keep owning their translations and hand out
   `&ResolvedTranslation`, so the stored type needs no lifetime and cannot
   self-reference — but the candidate list is mixed. Trie and display candidates are
@@ -577,7 +763,8 @@ caused it.
   `DisplayTable::trace` and `displayed` lost cross-unit inlining with their caller in
   `pipeline.rs`. `#[inline]` on those two recovers all of it (53.3/53.0 s) — measured,
   then dropped, parity first. `codegen-units = 1` or LTO in the release profile would
-  make the whole question go away.
+  make the whole question go away; see the release profile under
+  [#111](#the-plan).
 
 ## Results
 
@@ -599,9 +786,10 @@ fallbacks; `de-g2` and `zh-tw` are within noise. Paid once per table load.
 Correctness unchanged: the full YAML summary — 2 224 727 assertions across 70 files,
 both directions — is byte-identical to the pre-change baseline, and 271 unit tests pass.
 
-### Still on the branch: ideas 1–3 together
+### Ideas 1–3 together, on the branch
 
-`cargo bench --bench translate`, ideas 1–3 against `main`:
+Measured on `regexp-prefilter` before idea 2 landed on its own (`50f33f6`); the
+branch is gone. `cargo bench --bench translate`, ideas 1–3 against `main` of the time:
 
 |                                | before   | after   |           |
 |--------------------------------|----------|---------|-----------|
