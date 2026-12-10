@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Translation and back-translation are faster: a translation shares the
   rule it came from instead of carrying its own copy, so the candidates
   considered at each position no longer copy their rules (#111).
+- Finding the `match` and `context` patterns worth trying at a position
+  no longer lowercases the character there through the Unicode tables,
+  except for a capital that isn't ASCII (#111).
 - Back-translated capitals are the scopes of the capitals indicators
   applied, each found from its own indicator (ADR-0033). A word after
   `begcapsword` ends at the first character after a letter that is

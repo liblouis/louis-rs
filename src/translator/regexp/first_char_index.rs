@@ -14,7 +14,9 @@ use super::{Bitset, CompiledRegexp, Instruction};
 #[derive(Debug, Default)]
 pub struct FirstCharIndex {
     /// Per [`lowercase`] first character, the patterns that can start with it plus all of
-    /// `unfiltered`, ascending.
+    /// `unfiltered`, ascending. The same bucket is also under the uppercase of the
+    /// character, when that lowercases back to it, so most input finds its bucket without
+    /// being lowercased (see [`Self::candidates`]).
     by_first_char: HashMap<char, Vec<usize>>,
     /// Patterns whose first character can't be narrowed down, ascending.
     unfiltered: Vec<usize>,
@@ -44,15 +46,40 @@ impl FirstCharIndex {
             bucket.sort_unstable();
             bucket.dedup();
         }
+        let uppercase: Vec<(char, Vec<usize>)> = index
+            .by_first_char
+            .iter()
+            .filter_map(|(&c, bucket)| {
+                let mut upper = c.to_uppercase();
+                match (upper.next(), upper.next()) {
+                    (Some(u), None) if u != c && lowercase(u) == c => Some((u, bucket.clone())),
+                    _ => None,
+                }
+            })
+            .collect();
+        index.by_first_char.extend(uppercase);
         index
     }
 
     /// The patterns that could match at the start of `input`, ascending.
+    ///
+    /// Lowercasing a character looks it up in the Unicode tables, and this runs at every
+    /// position of the input, once per stage. So the character is looked up as it is
+    /// first, which finds a lowercase character and the uppercase of one. Only a character
+    /// that isn't there is lowercased, and not even then if it is ASCII, lowercase or not a
+    /// letter at all, such as a braille cell: its lowercase is then itself or its
+    /// uppercase, which would have been found.
     pub fn candidates(&self, input: &str) -> &[usize] {
-        input
-            .chars()
-            .next()
-            .and_then(|c| self.by_first_char.get(&lowercase(c)))
+        let Some(c) = input.chars().next() else {
+            return &self.unfiltered;
+        };
+        self.by_first_char
+            .get(&c)
+            .or_else(|| {
+                (!c.is_ascii() && c.is_alphabetic() && !c.is_lowercase())
+                    .then(|| self.by_first_char.get(&lowercase(c)))
+                    .flatten()
+            })
             .unwrap_or(&self.unfiltered)
     }
 }
@@ -145,6 +172,32 @@ mod tests {
         assert_eq!(sorted(compile(then_b).first_chars()), Some(vec!['a', 'b']));
         // matches the empty string, so any input could start a match
         assert_eq!(compile(*optional_a()).first_chars(), None);
+    }
+
+    /// `candidates` looks a lowercase character up as it is, and doesn't lowercase one it
+    /// didn't find if it is lowercase or not a letter, which relies on such a character
+    /// lowercasing to itself, as what [`lowercase`] gives does
+    #[test]
+    fn only_letters_that_arent_lowercase_change_when_lowercased() {
+        for c in (char::MIN..=char::MAX).filter(|c| !c.is_ascii()) {
+            let l = lowercase(c);
+            assert_eq!(lowercase(l), l, "{c:?}");
+            assert!(l == c || c.is_alphabetic() && !c.is_lowercase(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn case_variants_find_the_bucket_of_their_lowercase() {
+        let index = FirstCharIndex::new(&[
+            compile(Regexp::CaseInsensitiveString("αβ".into())),
+            compile(Regexp::CaseInsensitiveString("k".into())),
+        ]);
+        assert_eq!(index.candidates("Αβ"), &[0]);
+        assert_eq!(index.candidates("αβ"), &[0]);
+        // KELVIN SIGN lowercases to `k` but isn't the uppercase of `k`
+        assert_eq!(index.candidates("\u{212A}"), &[1]);
+        assert_eq!(index.candidates("K"), &[1]);
+        assert_eq!(index.candidates("Ω"), &[] as &[usize]);
     }
 
     #[test]
