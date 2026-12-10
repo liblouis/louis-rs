@@ -47,28 +47,44 @@ impl From<&str> for CharacterClass {
 
 /// A mapping between a character class and the associated set of characters
 #[derive(Debug, Default, Clone)]
-pub struct CharacterClasses(HashMap<CharacterClass, HashSet<char>>);
+pub struct CharacterClasses {
+    classes: HashMap<CharacterClass, HashSet<char>>,
+    /// Every character in any class, kept as the classes are filled: whether a character
+    /// is defined is asked for most characters of the input, and asking each class in turn
+    /// costs a lookup per class
+    defined: HashSet<char>,
+}
 
 impl CharacterClasses {
     #[cfg(test)]
     pub fn new(mappings: &[(CharacterClass, &[char])]) -> Self {
-        Self(HashMap::from_iter(mappings.iter().cloned().map(
-            |(class, chars)| (class, HashSet::from_iter(chars.iter().cloned())),
-        )))
+        let classes = HashMap::from_iter(
+            mappings
+                .iter()
+                .cloned()
+                .map(|(class, chars)| (class, HashSet::from_iter(chars.iter().cloned()))),
+        );
+        let defined = classes.values().flatten().copied().collect();
+        Self { classes, defined }
     }
 
     pub fn insert(&mut self, class: CharacterClass, c: char) -> bool {
-        self.0.entry(class).or_default().insert(c)
+        self.defined.insert(c);
+        self.classes.entry(class).or_default().insert(c)
     }
 
     /// Define `class`, without characters if it has none yet, so that a test naming it is
     /// valid in every stage
     pub fn define(&mut self, class: CharacterClass) {
-        self.0.entry(class).or_default();
+        self.classes.entry(class).or_default();
     }
 
     pub fn insert_dot(&mut self, class: CharacterClass, dot: &BrailleChar) -> bool {
-        self.0.entry(class).or_default().insert(dot.to_unicode())
+        self.defined.insert(dot.to_unicode());
+        self.classes
+            .entry(class)
+            .or_default()
+            .insert(dot.to_unicode())
     }
 
     pub fn insert_dots(&mut self, class: CharacterClass, dots: &BrailleChars) -> bool {
@@ -101,23 +117,23 @@ impl CharacterClasses {
     }
 
     pub fn get(&self, class: &CharacterClass) -> Option<HashSet<char>> {
-        self.0.get(class).cloned()
+        self.classes.get(class).cloned()
     }
 
     /// Every character in any class
     pub fn chars(&self) -> HashSet<char> {
-        self.0.values().flatten().copied().collect()
+        self.defined.clone()
     }
 
     /// Whether `c` is in some class, which means the table defines it
     pub fn defines(&self, c: char) -> bool {
-        self.0.values().any(|chars| chars.contains(&c))
+        self.defined.contains(&c)
     }
 
     /// Whether `c` is a space: in the space class, or in no class at all, as liblouis gives
     /// a character the table doesn't define the attributes of a space
     pub fn is_whitespace(&self, c: char) -> bool {
-        self.0
+        self.classes
             .get(&CharacterClass::Space)
             .is_some_and(|class| class.contains(&c))
             || !self.defines(c)

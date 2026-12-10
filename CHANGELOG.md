@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Translation is faster for tables with many emphasis classes, such as
   the UEB tables: a class the text has no emphasis of is no longer looked
   at character by character (#111).
+- Loading a table is faster, by about a quarter for the UEB tables, as
+  whether a character is defined is no longer asked of every character
+  class in turn (#111).
 - Back-translated capitals are the scopes of the capitals indicators
   applied, each found from its own indicator (ADR-0033). A word after
   `begcapsword` ends at the first character after a letter that is
