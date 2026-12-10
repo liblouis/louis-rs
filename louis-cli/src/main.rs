@@ -208,8 +208,8 @@ fn print_trace(all_translations: &[Vec<ResolvedTranslation>], style: &TraceStyle
         traces.push(Trace {
             sequence_id: id + 1,
             rule: translation.origin(),
-            from: translation.input(),
-            to: translation.output(),
+            from: translation.input().to_string(),
+            to: translation.output().to_string(),
             stage: translation.stage(),
         });
     }

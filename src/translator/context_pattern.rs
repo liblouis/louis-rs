@@ -388,8 +388,8 @@ impl ContextPatterns {
                     .chars()
                     .map(|c| copied_output(c, fallback_definitions))
                     .collect();
-                let output = copied + &t.output();
-                let input = before + &t.input();
+                let output = copied + t.output();
+                let input = before + t.input();
                 // the length is what the rule consumes, which can be more than its input
                 let (offset, length) = (t.offset(), t.offset() + t.length());
                 t.with_input(&input)
@@ -1179,7 +1179,7 @@ mod tests {
                     &CharacterDefinition::default(),
                 )
                 .iter()
-                .map(|t| (t.output(), t.length()))
+                .map(|t| (t.output().to_string(), t.length()))
                 .collect::<Vec<_>>()
         };
         let find = |test: &str, action: &str, input: &str| find_after(test, action, "", input);

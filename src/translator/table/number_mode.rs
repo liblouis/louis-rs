@@ -14,6 +14,9 @@ pub struct NumberMode {
     /// The `litdigit` reading of a cell, which it has only in a number: six-dot literary
     /// codes reuse the letter cells a-j for the digits
     digits: HashMap<char, ResolvedTranslation>,
+    /// The characters the `digits` are read as, asked about for every translation since
+    /// the start of a number
+    digit_chars: HashSet<char>,
     /// The `numericmodechars` and `midendnumericmodechars`
     numeric_mode_chars: HashSet<char>,
 }
@@ -54,7 +57,7 @@ impl NumberMode {
     }
 
     fn is_digit(&self, c: char) -> bool {
-        self.digits.values().any(|t| t.output().starts_with(c))
+        self.digit_chars.contains(&c)
     }
 }
 
@@ -93,6 +96,11 @@ impl NumberModeBuilder {
 
     pub fn build(self) -> NumberMode {
         NumberMode {
+            digit_chars: self
+                .digits
+                .values()
+                .filter_map(|t| t.output().chars().next())
+                .collect(),
             digits: self.digits,
             numeric_mode_chars: self.numeric_mode_chars,
         }

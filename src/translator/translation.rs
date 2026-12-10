@@ -378,8 +378,8 @@ pub struct TranslationSubset {
 impl From<&ResolvedTranslation> for TranslationSubset {
     fn from(translation: &ResolvedTranslation) -> Self {
         Self {
-            input: translation.input(),
-            output: translation.output(),
+            input: translation.input().to_string(),
+            output: translation.output().to_string(),
             length: translation.length(),
             weight: translation.weight(),
         }
@@ -416,12 +416,12 @@ impl ResolvedTranslation {
         }
     }
 
-    pub fn input(&self) -> String {
-        self.input.clone()
+    pub fn input(&self) -> &str {
+        &self.input
     }
 
-    pub fn output(&self) -> String {
-        self.output.to_string()
+    pub fn output(&self) -> &str {
+        &self.output
     }
 
     pub fn length(&self) -> usize {

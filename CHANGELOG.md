@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   compare letters case-insensitively, such as the UEB tables: an ASCII
   character is lowercased directly instead of being looked up in the
   Unicode tables (#111).
+- Translation and back-translation allocate less: reading a translation's
+  input or output no longer copies it, and back-translation asks whether a
+  character is a digit with one lookup instead of looking at every
+  `litdigit` rule (#111).
 - Back-translated capitals are the scopes of the capitals indicators
   applied, each found from its own indicator (ADR-0033). A word after
   `begcapsword` ends at the first character after a letter that is

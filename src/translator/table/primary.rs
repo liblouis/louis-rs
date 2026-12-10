@@ -2322,8 +2322,8 @@ impl PrimaryTable {
                         Some(Rule::Joinword { .. } | Rule::Joinnum { .. })
                             if t.length() == remaining =>
                         {
-                            let output = t.output();
-                            t.with_output(output.trim_end_matches(' '))
+                            let output = t.output().trim_end_matches(' ').to_string();
+                            t.with_output(&output)
                         }
                         _ => t,
                     })

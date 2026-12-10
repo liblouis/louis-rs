@@ -468,7 +468,7 @@ impl BackwardIndicators {
             let shared = translation
                 .rule()
                 .filter(|rule| is_emphasis_indicator(rule))
-                .and_then(|_| self.shared.get(&translation.input()));
+                .and_then(|_| self.shared.get(translation.input()));
             let chosen = match shared {
                 Some(shared) => {
                     self.read(shared, translation, &state, &result, &translations[i + 1..])
@@ -491,7 +491,7 @@ impl BackwardIndicators {
     ) -> ResolvedTranslation {
         let indicator = |rule: &AnchoredRule| {
             ResolvedTranslation::new(
-                &translation.input(),
+                translation.input(),
                 "",
                 translation.weight(),
                 translation.stage(),
@@ -515,7 +515,7 @@ impl BackwardIndicators {
                 _ => indicator(start),
             };
         }
-        shared.character.clone().with_input(&translation.input())
+        shared.character.clone().with_input(translation.input())
     }
 
     /// Whether the text written so far ends in a letter
