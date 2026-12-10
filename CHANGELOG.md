@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   sets use rustc's Fx hasher instead of SipHash. It is cheaper per lookup,
   and as it is deterministic, a translation does the same work on every
   run (#111).
+- Translation is faster for tables whose `match` or `context` patterns
+  compare letters case-insensitively, such as the UEB tables: an ASCII
+  character is lowercased directly instead of being looked up in the
+  Unicode tables (#111).
 - Back-translated capitals are the scopes of the capitals indicators
   applied, each found from its own indicator (ADR-0033). A word after
   `begcapsword` ends at the first character after a letter that is

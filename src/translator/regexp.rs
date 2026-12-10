@@ -31,8 +31,16 @@ use crate::translator::{
 
 /// Whether `actual` matches `expected` case-insensitively, lowercasing only `actual`.
 /// A character without a single-character lowercase mapping never matches.
+///
+/// This runs for most characters of the input, and `to_lowercase` looks the character up
+/// in the Unicode tables, so an ASCII character is lowercased directly and any other is
+/// looked up once.
 fn chars_match_case_insensitive(actual: char, expected: char) -> bool {
-    actual.to_lowercase().count() == 1 && actual.to_lowercase().next() == Some(expected)
+    if actual.is_ascii() {
+        return actual.to_ascii_lowercase() == expected;
+    }
+    let mut lowercase = actual.to_lowercase();
+    lowercase.len() == 1 && lowercase.next() == Some(expected)
 }
 
 /// Abstract syntax tree representation of regular expressions
@@ -921,6 +929,17 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn chars_match_case_insensitive_lowercases_actual_only() {
+        assert!(chars_match_case_insensitive('A', 'a'));
+        assert!(chars_match_case_insensitive('a', 'a'));
+        assert!(!chars_match_case_insensitive('a', 'A'));
+        assert!(chars_match_case_insensitive('Ä', 'ä'));
+        assert!(!chars_match_case_insensitive('Ä', 'a'));
+        // `İ` lowercases to two characters, `i` and a combining dot above
+        assert!(!chars_match_case_insensitive('İ', 'i'));
+    }
 
     #[test]
     fn literal_prefix_stops_at_a_branch() {
