@@ -39,15 +39,20 @@ neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
     ~multipass-forward.yaml~ and ~multipass-backward.yaml~ (reported as
     ~EmptyTest~). Deliberately not implemented, see
     [[file:doc/adr/0012-unimplemented-opcodes.org][ADR-0012]].
-  - 2: parser gaps. An ~OpcodeExpected~ in
-    ~hyphenation_nocross_harness.yaml~ and a surrogate-pair escape in
-    ~face-with-tears-of-joy.yaml~.
+  - 1: an ~OpcodeExpected~ in ~hyphenation_nocross_harness.yaml~: its
+    second table ends with an ~after~ without an opcode, which liblouis
+    silently ignores (liblouis#2270).
+  - 1: ~face-with-tears-of-joy.yaml~ writes the emoji as UTF-16
+    surrogate pairs (~\xd83d\xde02~), for liblouis builds with 16-bit
+    characters; a Rust ~char~ can't hold one half. Deliberate non-goal:
+    the ~-ucs4.yaml~ variant, the same tests as code points, passes.
   - 7: ambiguous metadata queries (~grc-international-common~, ~no~,
     ~ja-kantenji~, ~zhcn-cbs~). ~lou_findTable~ scores its candidates
     and always lands on one, we intersect and insist on exactly one;
     see the metadata query entry under Todo.
   - 2: hyphenation dictionaries. ~hyph_en_US.dic~ rejected for its
-    ISO-8859-1 encoding; ~hyphenation.dic~ not found.
+    ISO-8859-1 encoding, though its patterns are plain ASCII; declared
+    as UTF-8 in liblouis#2269. ~hyphenation.dic~ not found.
   - 1: ~macro.utb~ not found. Deliberate non-goal.
   - 1: ~language:grc region:es~ finds no table. Possibly a bug in the
     spec rather than in us.
