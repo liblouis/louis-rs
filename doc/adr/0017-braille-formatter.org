@@ -4,10 +4,11 @@
 
 * DRAFT ADR-0017: A braille formatter on top of louis-rs, as a replacement for liblouisutdml
 - Deciders :: CE
-- Date :: [2026-10-01 Thu]
+- Date :: [2026-10-01 Thu], updated [2026-12-11 Fri]
 
-Technical Story: exploration only. Nothing is built, and this may never
-go further than this record.
+Technical Story: exploration. A prototype, ~louis-typeset~, was built
+in December 2026 in a separate local repository; "As built" below
+records where it follows this record and where it departs from it.
 
 ** Context and Problem Statement
 
@@ -166,6 +167,87 @@ decided after the volume split.
 A first version would be stages 1-5 producing unpaginated lines --
 enough to show cross-node contractions working.
 
+*** As built
+
+~louis-typeset~ (about 4.3k lines of Rust, December 2026) implements
+stages 1-8 for a DTBook novel (Goethe's /Kleinere Novellen/ with
+~de-g2.ctb~), checked by fixtures per stage (~input.xml~,
+~style.css~, expected braille) and by validating its PEF against the
+PEF schema. It depends on louis-rs only through
+~translate_with_options~, ~output_positions~ and ~emphasis_classes~.
+
+Where it follows the sketch:
+- Pure stages. Pagination is a function from the lines and a start
+  position to one page body and the next start; line filling, volume
+  splitting and leader expansion are pure functions too.
+- Cross-node translation as decided above: one call per run, split
+  back by ~output_positions~.
+- The fixpoint: ~typeset~ lays the book out with the facts of the
+  previous pass until they are unchanged, at most 5 times, and warns
+  if they do not settle. The facts are the page of each element that a
+  ~target-counter()~ points to. The book settles in two passes.
+- Hyphenation with the ~hyphenation~ crate and embedded TeX patterns,
+  by ~xml:lang~, for ~hyphens: auto~; soft hyphens for ~manual~. A
+  point is dropped where one rule's output spans it, so a hyphenated
+  word translates as the whole word does; the halves are never
+  translated separately (see Negative Consequences).
+
+Where it departs from the sketch:
+- ~cssparser~ and ~selectors~ instead of ~simplecss~: Selectors Level
+  4 matching over ~roxmltree~, and nested at-rules (margin boxes,
+  ~@begin~, ~@end~) parsed properly.
+- Pages and volumes are not split by one shared splitter. Pages are
+  filled greedily, ending early for keeps (~page-break-*: avoid~,
+  ~orphans~, ~widows~); volumes are split after pagination by a
+  dynamic programme over the pages: the fewest volumes within
+  ~max-length~ (and ~min-length~ where possible), then the fewest
+  volumes starting mid-chapter (on a page not after a forced break),
+  then the most even lengths. Double-sided, volumes start on right
+  pages.
+- Front and back matter (~@volume~'s ~@begin~ and ~@end~, holding
+  named flows from ~flow: <name>~ elements, on named pages) are
+  numbered from 1 in each volume and do not count towards
+  ~max-length~. They therefore cannot move the book's pages, and are
+  laid out after the fixpoint instead of inside it. Volume numbers
+  (~counter(volume)~, ~counter(volumes)~) are known there.
+- Each pass translates the whole book again; caching runs without
+  references is left for when speed matters (about 2 s for the
+  novel).
+
+Not in the sketch:
+- Leaders: ~leader("⠄")~ becomes a placeholder cell in the braille
+  that line filling expands to the right margin.
+- Computer braille needs no table change:
+  ~text-transform: computer_braille~ is louis-rs's computer-braille
+  emphasis span, translated with the main table's ~comp6~ rules between
+  ~begcomp~ and ~endcomp~. This needed two louis-rs fixes
+  (~emphasis_classes~ listing the class, 1935b53; ~nocross~ rules kept
+  out of computer braille, 64e950f).
+- One property of its own, with the ~-louis-~ prefix CSS reserves for
+  non-standard properties: ~-louis-references: volume~ leaves out a
+  child block of a contents list whose references point to no page of
+  the volume. The DAISY Pipeline has ~-obfl-toc-range~ for this, tied
+  to OBFL and to contents lists.
+
+Open:
+- A translation table per element. Prior art: the DAISY Pipeline
+  picks the main table with a liblouis metadata query and switches
+  tables only by CSS (~@text-transform name { locale: en }~, the main
+  query with that feature replaced), not by ~xml:lang~; its SBS module
+  keeps foreign passages in the German tables, uncontracted;
+  liblouisutdml switches by table file name (~changetable~). Whether
+  ~xml:lang~ should pick a table, by which query, and how foreign
+  passages are contracted is not decided; louis-rs's metadata
+  matching is not yet ranked like ~lou_findTables~.
+- A contents list of a later volume that holds no chapter start of its
+  own is empty: neither entries continued from the previous volume
+  nor dropping the empty list are implemented.
+- Tables, BRF output.
+
+The name stays ~louis-typeset~. ~louis-print~ was considered as shorter
+and rejected: in braille production "print" means the inkprint
+original, so it reads as the opposite direction.
+
 *** Prior art: Apache FOP and Dotify
 
 Dotify, the formatter behind the DAISY Pipeline's braille output, is
@@ -261,12 +343,14 @@ of features.
 - The formatter needs its own hyphenator and per-language patterns.
 - In some braille codes (for example German contracted braille) the
   two halves of a hyphenated word do not translate the same way as
-  the whole word. After choosing a break, the formatter then has to
-  translate each half separately.
+  the whole word. The prototype avoids this by allowing only breaks
+  that no rule spans, which loses break points; translating each half
+  separately after choosing a break is the alternative.
 - It inherits louis-rs's partial emphasis support.
-- No target document exists, so acceptance tests have to be small
-  per-feature fixtures (~input.xml~, ~style.css~, expected braille
-  lines).
+- Acceptance tests are small per-feature fixtures (~input.xml~,
+  ~style.css~, expected braille lines); the one target document, a
+  DTBook novel, is checked by comparing whole outputs before and after
+  a change.
 
 ** Links
 
