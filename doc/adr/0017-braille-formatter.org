@@ -7,8 +7,10 @@
 - Date :: [2026-10-01 Thu], updated [2026-12-11 Fri]
 
 Technical Story: exploration. A prototype, ~louis-typeset~, was built
-in December 2026 in a separate local repository; "As built" below
-records where it follows this record and where it departs from it.
+in December 2026 and released as 0.1.0 (repository
+https://github.com/liblouis/louis-typeset, crate ~louis-typeset~);
+"As built" below records where it follows this record and where it
+departs from it.
 
 ** Context and Problem Statement
 
@@ -169,12 +171,15 @@ enough to show cross-node contractions working.
 
 *** As built
 
-~louis-typeset~ (about 4.3k lines of Rust, December 2026) implements
-stages 1-8 for a DTBook novel (Goethe's /Kleinere Novellen/ with
-~de-g2.ctb~), checked by fixtures per stage (~input.xml~,
+~louis-typeset~ (about 4.4k lines of Rust, December 2026) implements
+stages 1-8 for two DTBook books: a novel (Goethe's /Kleinere
+Novellen/ with ~de-g2.ctb~) and /Great Pictures/ (~en-us-g2.ctb~,
+with pictures, bylines, a blockquote and notes), the second with a
+stylesheet alone. It is checked by fixtures per stage (~input.xml~,
 ~style.css~, expected braille) and by validating its PEF against the
 PEF schema. It depends on louis-rs only through
-~translate_with_options~, ~output_positions~ and ~emphasis_classes~.
+~translate_with_options~, ~output_positions~, ~emphasis_classes~ and
+~BrailleEncoding::encoder~.
 
 Where it follows the sketch:
 - Pure stages. Pagination is a function from the lines and a start
@@ -224,10 +229,19 @@ Not in the sketch:
   (~emphasis_classes~ listing the class, 1935b53; ~nocross~ rules kept
   out of computer braille, 64e950f).
 - One property of its own, with the ~-louis-~ prefix CSS reserves for
-  non-standard properties: ~-louis-references: volume~ leaves out a
-  child block of a contents list whose references point to no page of
-  the volume. The DAISY Pipeline has ~-obfl-toc-range~ for this, tied
-  to OBFL and to contents lists.
+  non-standard properties: ~-louis-references: volume~ leaves out the
+  child blocks of an element whose references all point outside the
+  volume. On a list it leaves out the entries; on the front matter, a
+  whole contents list with its heading, in a volume where no chapter
+  starts. The DAISY Pipeline has ~-obfl-toc-range~ for this, tied to
+  OBFL and to contents lists.
+- Notes need nothing of their own: ~flow: notes~ and ~@end~ make them
+  endnotes per volume.
+- BRF: the finished pages are written in a braille encoding, any
+  liblouis display table, ~en-us-brf.dis~ by default. Layout works on
+  Unicode braille, so the encoding cannot be applied during
+  translation; louis-rs gained ~BrailleEncoding::encoder~ for it
+  (7b775d4, in 0.4.3).
 
 Open:
 - A translation table per element. Prior art: the DAISY Pipeline
@@ -239,10 +253,9 @@ Open:
   ~xml:lang~ should pick a table, by which query, and how foreign
   passages are contracted is not decided; louis-rs's metadata
   matching is not yet ranked like ~lou_findTables~.
-- A contents list of a later volume that holds no chapter start of its
-  own is empty: neither entries continued from the previous volume
-  nor dropping the empty list are implemented.
-- Tables, BRF output.
+- Tables.
+- Note references are shown as written in the source; which indicator
+  marks them is left to the stylesheet and not yet chosen.
 
 The name stays ~louis-typeset~. ~louis-print~ was considered as shorter
 and rejected: in braille production "print" means the inkprint
@@ -348,11 +361,12 @@ of features.
   separately after choosing a break is the alternative.
 - It inherits louis-rs's partial emphasis support.
 - Acceptance tests are small per-feature fixtures (~input.xml~,
-  ~style.css~, expected braille lines); the one target document, a
-  DTBook novel, is checked by comparing whole outputs before and after
-  a change.
+  ~style.css~, expected braille lines); the two target documents are
+  checked by comparing whole outputs before and after a change.
 
 ** Links
+
+- louis-typeset: https://github.com/liblouis/louis-typeset
 
 - braille CSS spec: https://braillespecs.github.io/braille-css/
 - ~LiblouisTranslatorJnaImplProvider.java~ at ~b7ff3a85~:
