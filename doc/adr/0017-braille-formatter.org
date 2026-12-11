@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* DRAFT ADR-0017: A braille formatter on top of louis-rs, as a replacement for liblouisutdml
+* PROPOSED ADR-0017: A braille formatter on top of louis-rs, as a replacement for liblouisutdml
 - Deciders :: CE
 - Date :: [2026-10-01 Thu], updated [2026-12-11 Fri]
 
