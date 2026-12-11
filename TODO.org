@@ -1,4 +1,4 @@
-* Todo [0/2]
+* Todo [0/1]
 - [ ] Let a ~Translator~ be built from a metadata query, as liblouis
   allows
   - ~louis::metadata::Index~ is public library API now, built from
@@ -16,11 +16,6 @@
     somewhere else instead; two different search paths in one process
     cannot both be served by it either. Either build an ~Index~ from
     the caller's search path and pay the walk, or cache per search path.
-- [ ] performance
-  - measured, and written up in
-    [[file:doc/Translation_Performance.md][Translation Performance]]: where the
-    time goes, four ideas with sketches and numbers, what was measured and
-    turned out worse, and the standing lessons. Keep it there rather than here.
 
 * Test suite gaps [0/2]
 Tests in liblouis's YAML files that louis-rs never runs, so they report
@@ -76,3 +71,8 @@ to work.
     alternative — it decomposes all input, so combining marks stay
     explicit and precomposed rules still match via longer trie paths.
   - See [[file:doc/adr/0004-unicode-normalization.org][ADR-0004]] (DRAFT)
+- Which performance work to take on next? Open work is tracked in #111.
+  - Measured, and written up in
+    [[file:doc/Translation_Performance.md][Translation Performance]]: where the
+    time goes, four ideas with sketches and numbers, what was measured and
+    turned out worse, and the standing lessons. Keep it there rather than here.
