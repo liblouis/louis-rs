@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+- `louis <command>` runs the executable `louis-<command>` on the `PATH`
+  for any command it does not know itself, passing the remaining
+  arguments and its exit status, as git and cargo run their external
+  subcommands. A tool built on louis-rs, such as a braille formatter
+  named `louis-typeset`, can then be run as `louis typeset`.
+
 ### Changed
 - Translation is faster for tables with many `match` or `context` rules
   whose pattern starts with literal characters, such as the UEB tables: a

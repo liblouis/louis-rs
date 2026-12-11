@@ -99,6 +99,10 @@ and `query` finds tables by their metadata:
     $ louis query language:de contraction:full
     ["[...]/liblouis/tables/de-g2-detailed.ctb", "[...]/liblouis/tables/de-g2.ctb"]
 
+Any other command runs the executable `louis-<command>` on the `PATH` with the
+remaining arguments, as git and cargo run their external subcommands, so tools
+built on louis-rs can be run as `louis <command>`.
+
 ### As a library
 
     $ cargo add louis-rs

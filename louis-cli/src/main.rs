@@ -1,10 +1,11 @@
+use std::ffi::OsString;
 use std::fs::File;
 use std::io;
 use std::io::BufRead;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::{ExitCode, exit};
+use std::process::{Command, ExitCode, exit};
 use std::sync::LazyLock;
 
 use clap::{Parser, Subcommand};
@@ -122,6 +123,10 @@ enum Commands {
         #[arg(required = true)]
         query: Vec<String>,
     },
+    /// Any other command `name` runs the executable `louis-name` on the PATH with the
+    /// remaining arguments, as git and cargo run their external subcommands.
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
 }
 
 #[derive(Debug, Parser)] // requires `derive` feature
@@ -467,6 +472,30 @@ fn index() -> Result<&'static metadata::Index, &'static metadata::MetadataError>
     INDEX.as_ref()
 }
 
+/// Run `louis-<name>` from the PATH with the rest of `args`, `args[0]` being `name`, and
+/// exit with its status.
+fn external(args: &[OsString]) -> ExitCode {
+    let Some((name, rest)) = args.split_first() else {
+        return ExitCode::FAILURE;
+    };
+    let name = name.to_string_lossy();
+    let program = format!("louis-{name}");
+    match Command::new(&program).args(rest).status() {
+        // A program killed by a signal has no exit code.
+        Ok(status) => status
+            .code()
+            .map_or(ExitCode::FAILURE, |code| ExitCode::from(code as u8)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            eprintln!("louis: no such command: {name} (no {program} on the PATH)");
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("louis: cannot run {program}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     env_logger::init();
 
@@ -514,6 +543,7 @@ fn main() -> ExitCode {
             yaml_files,
             summary,
         } => check_yaml(yaml_files, summary),
+        Commands::External(args) => external(&args),
         Commands::Query { query } => match (query.join(" ").parse::<metadata::Query>(), index()) {
             (Ok(query), Ok(index)) => {
                 println!("{:?}", index.find(&query));
