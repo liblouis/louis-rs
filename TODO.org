@@ -16,16 +16,6 @@
     somewhere else instead; two different search paths in one process
     cannot both be served by it either. Either build an ~Index~ from
     the caller's search path and pay the walk, or cache per search path.
-- [ ] Normalize input text to a canonical Unicode form
-  - NFC normalization was tried (input at the start of the pipeline,
-    plus rule patterns) but reverted: it fixed tables that define
-    rules for precomposed characters (e.g. pt-pt-g1.utb), but broke
-    tables that define rules for standalone combining characters (IPA,
-    Hebrew, Yiddish) with no table-side workaround available. No
-    normalization happens today. NFD normalization is a promising
-    alternative — it decomposes all input, so combining marks stay
-    explicit and precomposed rules still match via longer trie paths.
-  - See [[file:doc/adr/0004-unicode-normalization.org][ADR-0004]]
 - [ ] performance
   - measured, and written up in
     [[file:doc/Translation_Performance.md][Translation Performance]]: where the
@@ -148,3 +138,17 @@ neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
   ~no_8dot_harness.yaml~ consist only of such tests; ~issue-332.yaml~
   has its ~hyphenate~ block skipped while its other 19 tests all fail.
   The hyphenate modes are wired up on branch ~hyphenate-testmode~.
+
+* Open decisions
+Not work items: questions to settle first, which may or may not lead
+to work.
+- Normalize input text to a canonical Unicode form?
+  - NFC normalization was tried (input at the start of the pipeline,
+    plus rule patterns) but reverted: it fixed tables that define
+    rules for precomposed characters (e.g. pt-pt-g1.utb), but broke
+    tables that define rules for standalone combining characters (IPA,
+    Hebrew, Yiddish) with no table-side workaround available. No
+    normalization happens today. NFD normalization is a promising
+    alternative — it decomposes all input, so combining marks stay
+    explicit and precomposed rules still match via longer trie paths.
+  - See [[file:doc/adr/0004-unicode-normalization.org][ADR-0004]] (DRAFT)
