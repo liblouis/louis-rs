@@ -20,9 +20,20 @@ CSS instead?
 There is no Rust crate for this. The general CSS layout crates
 (Blitz, Stylo, Taffy) solve a much harder problem -- fonts,
 proportional text, flexbox and grid -- and none of them do paged
-media. Braille layout is far simpler: every glyph is one cell, a page
-is a fixed grid of cells and lines, and margins are counted in cells
-and lines.
+media. fulgur (built on Blitz and Taffy) and raikiri add paged media
+-- page breaks, widows and orphans, margin boxes, page counters,
+~target-counter()~ in two passes -- but for fonts and PDF output
+(surveyed 2026-12-11). Typst's layout engine is paged but cannot be
+used on its own: it lays out Typst content with shaped fonts. No Rust
+crate writes PEF. Braille layout is far simpler: every glyph is one
+cell, a page is a fixed grid of cells and lines, and margins are
+counted in cells and lines.
+
+Reusable pieces: ~cssparser~ and ~selectors~ (MPL-2.0; the
+~selectors~ ~Element~ trait can be implemented over ~roxmltree~), or
+the smaller CSS 2 only ~simplecss~; the cascade is written by hand
+in either case. ~textwrap~'s ~wrap_optimal_fit~ works on fixed-width
+fragments, should greedy line breaking ever not be enough.
 
 ** Decision Drivers
 
@@ -124,8 +135,77 @@ Pure stages, each turning one immutable structure into the next:
 7. Volumes.
 8. Serialize: PEF, later BRF.
 
+Everything that does not depend on the layout -- cascade, counters,
+~string-set~, anonymous boxes, target labels -- is resolved in stages
+2-3. Only page and volume numbers, markers (running headers) and the
+table of contents depend on the layout. Stages 6-7 are then one pure
+function, run to a fixpoint:
+
+~layout(boxes, &Facts) -> (Pages, Facts)~
+
+~Facts~ holds what a pass learns and the next pass reads: the page and
+volume of each anchor, marker values per page, the number of volumes,
+sheets per volume and the size of each volume's pre- and post-content
+(the table of contents can move content to another volume). The first
+pass estimates them from the content. The loop stops when every fact
+a pass read is unchanged, and after a fixed number of passes reports
+the facts that did not settle. Only runs of text next to dynamic
+content (page references) are translated again on each pass.
+
+Pages and volumes are split by one function: a sequence of units
+(groups of lines for pages, sheets for volumes) with a size and
+breakable, skippable and collapsible flags, a cost function and a
+forced break when no breakable unit fits. Searching for a split has
+no side effects, so trying a volume split and doing it are the same
+call. Volume cost is the distance from the target size, plus
+~volume-keep-priority~, plus a penalty when the last sheet cannot be
+broken. A group of lines carries its keep and orphans/widows
+properties. Content inserted at volume breaks (continuation notes) is
+decided after the volume split.
+
 A first version would be stages 1-5 producing unpaginated lines --
 enough to show cross-node contractions working.
+
+*** Prior art: Apache FOP and Dotify
+
+Dotify, the formatter behind the DAISY Pipeline's braille output, is
+an independent design, not derived from FOP: LGPL-2.1, no shared code,
+greedy splitting with a cost function where FOP uses Knuth-Plass. Its
+input language OBFL is modelled on XSL-FO (~layout-master~,
+~sequence~) and adds volume templates, table-of-contents sequences and
+volume transitions. The Pipeline resolves all static CSS
+(~css-to-obfl.xpl~, ~css-to-obfl.xsl~) before Dotify runs, which is
+the split between stages 2-3 and 6-7 above.
+
+Taken from Dotify (~dotify.library~, ~org.daisy.dotify~ at
+~84a175934~):
+- The fixpoint: ~formatter/impl/FormatterImpl.getVolumes~ re-runs
+  layout until ~search/LookupHandler~ reports no value that was read
+  changed. Dotify keeps these values in a shared mutable
+  ~CrossReferenceHandler~ with dirty flags and a read-only mode, and
+  restarts pagination by exception; here they are an immutable
+  ~Facts~ passed between passes.
+- The splitter: ~common/splitter/SplitPointHandler~, used for both
+  pages and volumes; volume cost from ~VolumeProvider~.
+- Groups of lines as the page-breaking unit: ~page/RowGroup~,
+  ~OrphanWidowControl~.
+- Translation in context, cached per segment:
+  ~TranslatableWithContext~, ~TextSegment~.
+- Volume transitions: ~core/TransitionContent~.
+
+Taken from FOP (~fop-core~, ~org.apache.fop~): penalties as the one
+way to express a break opportunity and its cost (~KnuthPenalty~), and
+the layout result kept apart from the renderers (~AreaTreeHandler~,
+~AbstractRenderer~), here PEF and BRF serializers.
+
+Not taken:
+- FOP's forward references (~AbstractPageNumberCitationLayoutManager~,
+  ~UnresolvedPageNumber~) insert a placeholder and fill in the page
+  number later without reflowing, so a longer number can overflow
+  the line. The fixpoint reflows instead.
+- Knuth-Plass total-fit line breaking: braille is set ragged-right.
+- OBFL as an intermediate format: the box tree comes straight from
+  CSS, without Dotify's 2.2k-line OBFL parser.
 
 *** Effort
 
@@ -198,3 +278,7 @@ of features.
 - liblouis ~liblouis/compileTranslationTable.c~ (~LOU_ENDSEGMENT~
   defined as ~space~), at ~011cfb3b~
 - ~src/lib.rs~ (~TranslationResult~), ~src/translator/positions.rs~
+- OBFL specification: https://braillespecs.github.io/obfl/obfl-specification.html
+- Braille CSS OBFL profile: https://braillespecs.github.io/braille-css/20210129/obfl.html
+- fulgur: https://github.com/fulgur-rs/fulgur
+- raikiri: https://github.com/fulgur-rs/raikiri
