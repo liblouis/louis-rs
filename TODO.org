@@ -43,12 +43,6 @@
   needs a map from cells to the character that defined them; the
   backward character definitions live in the trie, which the regexp
   VM can't reach.
-- [ ] Opcodes that parse but compile to nothing. They are listed in
-  the "not implemented yet" arm of ~PrimaryTable::compile~, which is
-  now exhaustive so a new ~Rule~ variant has to be placed. By number
-  of liblouis tables using them:
-  - ~exactdots~, ~grouping~ (none), and ~class~, a deprecated alias of
-    ~attribute~ that no table uses
 - [ ] ~_N~ only before or after the tests it steps over: the parser
   turns a leading ~_N~ into a look-behind and a trailing one into a
   look-ahead (~Test~'s ~lookbehind~, ~body~, ~lookahead~), and rejects
@@ -132,8 +126,11 @@ neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
     ~multipass-forward.yaml~, ~multipass-backward.yaml~, see the ~_N~
     entry above), plus ~th.yaml~ and ~spaces.yaml~ until liblouis#2196
     and #2197 land.
-  - 4: parser gaps. An ~EmptyTest~ in each of ~multipass-forward.yaml~
-    and ~multipass-backward.yaml~, an ~OpcodeExpected~ in
+  - 2: ~grouping~ and its ~{name~/~}name~ operands, one block each in
+    ~multipass-forward.yaml~ and ~multipass-backward.yaml~ (reported as
+    ~EmptyTest~). Deliberately not implemented, see
+    [[file:doc/adr/0012-unimplemented-opcodes.org][ADR-0012]].
+  - 2: parser gaps. An ~OpcodeExpected~ in
     ~hyphenation_nocross_harness.yaml~ and a surrogate-pair escape in
     ~face-with-tears-of-joy.yaml~.
   - 7: ambiguous metadata queries (~grc-international-common~, ~no~,

@@ -259,3 +259,8 @@ manual, and none appears in any table or test in liblouis's corpus
 
 **Migration path:** not needed for the corpus. A table using one fails to load
 with `opcode expected, got Some("uplow")`.
+
+`exactdots` and `grouping`, both meant for liblouisutdml's math processing, are
+not implemented either and no table uses them. They are parsed and ignored, so a
+table with one still loads; a multipass rule using a grouping (`{name`, `}name`)
+fails to parse ([ADR-0012](adr/0012-unimplemented-opcodes.org)).

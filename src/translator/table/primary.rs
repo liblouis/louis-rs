@@ -1897,8 +1897,10 @@ impl PrimaryTable {
                 | Rule::Pass3 { .. }
                 | Rule::Pass4 { .. }
                 | Rule::Display { .. } => (),
-                // collected into the table context (see `TableContext::compile`)
+                // collected into the table context (see `TableContext::compile`), `class`
+                // as the deprecated alias of `attribute`
                 Rule::Attribute { .. }
+                | Rule::Class { .. }
                 // read into the `StandingAloneScanner` before this loop
                 | Rule::Seqafterpattern { .. }
                 | Rule::Seqafterchars { .. }
@@ -1912,10 +1914,9 @@ impl PrimaryTable {
                 // a no-op in liblouis too: compiled, but its only use in pattern.c is
                 // commented out
                 Rule::Seqafterexpression { .. } => (),
-                // FIXME: not implemented yet, see TODO.org
-                Rule::Class { .. }
-                | Rule::Exactdots { .. }
-                | Rule::Grouping { .. } => (),
+                // deliberately not implemented: they serve liblouisutdml's math processing and
+                // no table uses them (ADR-0012)
+                Rule::Exactdots { .. } | Rule::Grouping { .. } => (),
             }
         }
         let classes = ctx.character_classes();

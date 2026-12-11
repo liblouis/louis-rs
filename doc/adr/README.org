@@ -20,7 +20,7 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0009-capsletter-vs-begcapsword.org][ADR-0009]] | Isolated single-letter capitalization: capsletter vs. begcapsword tier selection                     | PROPOSED   |
 | [[file:0010-class-constraint-boundary-checks.org][ADR-0010]] | Unify word/number-boundary checks onto class-constraint lookaround                                   | ACCEPTED   |
 | [[file:0011-regexp-find-inline-bitset.org][ADR-0011]] | Give ~CompiledRegexp::find~ an inline bitset and fixed-capacity thread buffer, swapped by reference  | ACCEPTED   |
-| [[file:0012-unimplemented-opcodes.org][ADR-0012]] | Opcodes deliberately not implemented: ~uplow~, ~locale~, ~backmatch~, ~compdots~, ~nobreak~, ~macro~ | ACCEPTED   |
+| [[file:0012-unimplemented-opcodes.org][ADR-0012]] | Opcodes deliberately not implemented: ~uplow~, ~locale~, ~backmatch~, ~compdots~, ~nobreak~, ~macro~, ~exactdots~, ~grouping~ | ACCEPTED   |
 | [[file:0013-no-inferred-display-entries.org][ADR-0013]] | Don't infer ~DisplayTable~ entries from a table's own character definitions                          | ACCEPTED   |
 | [[file:0014-rule-level-coverage-tool.org][ADR-0014]] | A rule-level coverage tool for the YAML test suite                                                   | ACCEPTED   |
 | [[file:0015-table-lookup.org][ADR-0015]] | Table lookup: a distinct ~LOUIS_TABLE_PATH~, and which liblouis resolution steps we skip             | ACCEPTED   |
