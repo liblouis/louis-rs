@@ -73,7 +73,7 @@ mod translator;
 
 use std::path::{Path, PathBuf};
 
-pub use braille_encoding::BrailleEncoding;
+pub use braille_encoding::{BrailleEncoding, Encoder};
 pub use emphasis::{Emphasis, EmphasisSpan};
 pub use parser::{Direction, SyntaxError, TableError};
 use search_path::SearchPath;
@@ -415,6 +415,13 @@ mod tests {
         // and without one, Unicode braille
         let plain = Translator::from_table_source(table, Direction::Forward).unwrap();
         assert_eq!(plain.translate("ab"), "⠁⠃");
+    }
+
+    #[test]
+    fn a_braille_encoding_encodes_unicode_braille() {
+        let encoding = BrailleEncoding::from_table_source("display a 1\ndisplay b 12\n").unwrap();
+        // a cell without a rule, and any other character, stays as it is
+        assert_eq!(encoding.encoder().encode("⠁⠃⠉\n⠃⠁"), "ab⠉\nba");
     }
 
     #[test]

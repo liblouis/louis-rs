@@ -71,8 +71,33 @@ impl BrailleEncoding {
         Ok(Self(rules))
     }
 
+    /// The encoding compiled for writing braille, to [`Encoder::encode`] Unicode braille
+    /// with.
+    pub fn encoder(&self) -> Encoder {
+        Encoder(self.compile(Direction::Forward))
+    }
+
     /// The encoding's `display` rules, compiled for translating in `direction`
     pub(crate) fn compile(&self, direction: Direction) -> DisplayTable {
         DisplayTable::compile(&self.0, direction)
+    }
+}
+
+/// A [`BrailleEncoding`] compiled for writing braille, from [`BrailleEncoding::encoder`].
+#[derive(Debug)]
+pub struct Encoder(DisplayTable);
+
+impl Encoder {
+    /// `braille`, Unicode braille (U+2800 to U+28FF), in this encoding: each cell as the
+    /// encoding's `display` rule for it says. A cell without a rule, and any other
+    /// character, stays as it is.
+    ///
+    /// This is for braille that is changed after translation, such as pages laid out from
+    /// a [`Translator`](crate::Translator)'s output, and needs the encoding only when it
+    /// is written. Unicode braille has no virtual dots, so a cell an encoding tells apart
+    /// by one is encoded as the cell without it; braille that is written as translated
+    /// gets them from [`Translator::with_braille_encoding`](crate::Translator::with_braille_encoding).
+    pub fn encode(&self, braille: &str) -> String {
+        self.0.translate(braille)
     }
 }

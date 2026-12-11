@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   arguments and its exit status, as git and cargo run their external
   subcommands. A tool built on louis-rs, such as a braille formatter
   named `louis-typeset`, can then be run as `louis typeset`.
+- `BrailleEncoding::encoder` gives an `Encoder` whose `encode` writes
+  Unicode braille in the braille encoding, for braille that is changed
+  after translation and needs the encoding only when it is written, such
+  as pages laid out from a translator's output.
 
 ### Changed
 - Translation is faster for tables with many `match` or `context` rules
