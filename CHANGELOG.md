@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+### Fixed
+- A `match` pattern accepts `%m`, the characters of the `math` opcode,
+  as liblouis does. A table using it no longer fails to load (#118).
+
 ## [0.4.3] - 2026-12-11
 
 ### Added

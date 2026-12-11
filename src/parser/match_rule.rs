@@ -168,6 +168,7 @@ impl<'a> PatternParser<'a> {
             Some('~') => Ok(Attribute::Class(CharacterClass::Seqdelimiter)),
             Some('<') => Ok(Attribute::Class(CharacterClass::Seqbeforechars)),
             Some('>') => Ok(Attribute::Class(CharacterClass::Seqafterchars)),
+            Some('m') => Ok(Attribute::Class(CharacterClass::Math)),
             Some('^') => Ok(Attribute::Boundary),
             // for some weird historical reason 0..7 are also allowed as class names
             Some(c @ '0') | Some(c @ '1') | Some(c @ '2') | Some(c @ '3') | Some(c @ '4')
@@ -365,7 +366,12 @@ mod tests {
 
     #[test]
     fn attributes_print_in_match_syntax() {
-        for (source, printed) in [("%[_#.]", "%[#._]"), ("%a", "%[a]"), ("%[^_]", "%[_^]")] {
+        for (source, printed) in [
+            ("%[_#.]", "%[#._]"),
+            ("%a", "%[a]"),
+            ("%[^_]", "%[_^]"),
+            ("%m", "%[m]"),
+        ] {
             let pattern = PatternParser::new(source, Side::Pre).pattern().unwrap();
             assert_eq!(pattern.to_string(), printed);
         }

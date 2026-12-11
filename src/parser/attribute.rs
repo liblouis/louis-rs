@@ -59,10 +59,11 @@ impl std::fmt::Display for MatchAttribute<'_> {
                 CharacterClass::Seqdelimiter => write!(f, "~"),
                 CharacterClass::Seqbeforechars => write!(f, "<"),
                 CharacterClass::Seqafterchars => write!(f, ">"),
+                CharacterClass::Math => write!(f, "m"),
                 // the user-defined classes 0 to 7
                 CharacterClass::UserDefined(name) => write!(f, "{}", name),
-                // match patterns have no syntax for these
-                CharacterClass::Litdigit | CharacterClass::Math => unreachable!(),
+                // match patterns have no syntax for this
+                CharacterClass::Litdigit => unreachable!(),
             },
             Attribute::Boundary => write!(f, "^"),
             Attribute::ByOrder(_) | Attribute::Any => unreachable!(),
