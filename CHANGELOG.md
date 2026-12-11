@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   no longer ends an open capitals word.
 
 ### Fixed
+- Text in computer braille, from a `computer_braille` span or a `compbrl`
+  word, is no longer contracted by `nocross` rules, such as de-g2's
+  `nocross always en` (#120).
 - `Translator::emphasis_classes` also lists `computer_braille`, after the
   declared classes: an `EmphasisSpan` can name it without a declaration
   (#121).

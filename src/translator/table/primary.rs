@@ -2294,9 +2294,11 @@ impl PrimaryTable {
                 .iter()
                 .filter(|t| self.respects_emphasis(t, char_pos, &indications))
                 .filter(|t| !(constraints.uncontracted_at(char_pos) && Self::contracts(t)))
-                // not in or into the word at the cursor, which is computer braille
+                // not in computer braille, which uses comp6 rules only, and not into the
+                // word at the cursor, which is computer braille
                 .filter(|t| {
-                    !constraints.in_cursor_word_at(char_pos)
+                    !constraints.use_comp6_at(char_pos)
+                        && !constraints.in_cursor_word_at(char_pos)
                         && !constraints.reaches_into_cursor_word(char_pos, t.length())
                 })
                 .max_by_key(|t| t.rank(self.direction))
@@ -2811,6 +2813,22 @@ mod tests {
             PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
                 .unwrap();
         assert_eq!(table.translate("A1 wwA1"), "⠠⠁⠼⠁⠀⠸⠬⠺⠺⠁⠂⠸⠱");
+    }
+
+    #[test]
+    fn computer_braille_has_no_nocross_contractions() {
+        let rules = [
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase w 2456"),
+            parse_rule("space \\s 0"),
+            parse_rule("nocross always aa 12"),
+            parse_rule("compbrl ww"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("aa wwaa"), "⠃⠀⠺⠺⠁⠁");
     }
 
     /// A [`SearchPath`] rooted at the crate directory, for tests that `include` one of the
