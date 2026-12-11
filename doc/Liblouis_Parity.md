@@ -43,9 +43,12 @@ Reproduce the assertion figures with the following. liblouis generates
 `nl-NL-g0.utb` and `nl-chardefs.uti` from their `.in` files with m4 when it builds, so
 in a checkout that hasn't been built, run `m4 -G nl-NL-g0.utb.in > nl-NL-g0.utb` and
 the same for `nl-chardefs.uti` in `tables/` first; otherwise the Dutch tests don't run.
+Some tests in `tests/yaml/` include files that sit next to them, which liblouis's
+`lou_checkyaml` finds from the YAML file's directory; `louis check` looks only on
+`LOUIS_TABLE_PATH`, so that directory is on it.
 
 ```sh
-export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
+export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis:~/src/liblouis/tests/yaml
 cargo run --release -- check \
     ~/src/liblouis/tests/braille-specs/*.yaml \
     ~/src/liblouis/tests/yaml/*.yaml --summary

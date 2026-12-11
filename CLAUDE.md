@@ -170,7 +170,7 @@ See `TODO.org` for detailed tracking.
 ## Running the Full Test Suite
 
 ```bash
-export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
+export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis:~/src/liblouis/tests/yaml
 cargo run --release -- check ~/src/liblouis/tests/braille-specs/*.yaml ~/src/liblouis/tests/yaml/*.yaml 2>/dev/null
 ```
 

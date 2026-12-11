@@ -22,9 +22,8 @@ Tests in liblouis's YAML files that louis-rs never runs, so they report
 neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
 - [ ] Blocks skipped because their table won't load (reported on
   stderr):
-  - 25: ~multipass-vs-match_common.uti~ not found. The include sits
-    next to the YAML file rather than on ~LOUIS_TABLE_PATH~, which takes
-    out every block of ~multipass-vs-match.yaml~.
+  - 1: ~multipass-vs-match.yaml~'s character classes, whose ~match~
+    table uses ~%m~ (math), not accepted in a ~match~ pattern (#118).
   - 4: ~ht.yaml~, ~ht-g1.utb~'s ~base~ rule for "Å" without an "å"
     (liblouis#2261).
   - 5: ~_N~ other than before or after the tests it steps over, which
@@ -50,12 +49,14 @@ neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
     ~ja-kantenji~, ~zhcn-cbs~). ~lou_findTable~ scores its candidates
     and always lands on one, we intersect and insist on exactly one;
     see the metadata query entry under Todo.
-  - 2: hyphenation dictionaries. ~hyph_en_US.dic~ rejected for its
+  - 1: hyphenation dictionaries. ~hyph_en_US.dic~ rejected for its
     ISO-8859-1 encoding, though its patterns are plain ASCII; declared
-    as UTF-8 in liblouis#2269. ~hyphenation.dic~ not found.
-  - 1: ~macro.utb~ not found. Deliberate non-goal.
-  - 1: ~language:grc region:es~ finds no table. Possibly a bug in the
-    spec rather than in us.
+    as UTF-8 in liblouis#2269.
+  - 1: ~macro.yaml~, whose ~macro.utb~ uses the ~macro~ opcode. Deliberate
+    non-goal ([[file:doc/adr/0012-unimplemented-opcodes.org][ADR-0012]]); liblouis runs it only when built with macros.
+  - 1: ~language:grc region:es~ finds no table: ~grc-international-es.utb~
+    declares ~locale: grc~, which liblouis reads as language and region
+    (#119).
 - [ ] The ~hyphenate~, ~hyphenateBraille~ and ~display~ test modes fall
   through a catch-all arm in ~louis-cli/src/test.rs~ and report
   nothing. ~de-eurobrl6.yaml~, ~hu-hu-g1-hyph_harness.yaml~ and
