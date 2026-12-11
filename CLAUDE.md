@@ -14,8 +14,9 @@ Use the Linux kernel's coding-assistants trailer format (https://docs.kernel.org
 - Translation: ~99.5% compatibility with the liblouis test suite (forward and
   backward combined)
 - Table parsing: every table file under `tables/` that liblouis compiles, louis-rs
-  compiles too (`louis check-table`, like `lou_checktable`), except `ht-g1.utb`,
-  whose `base` rule for "Å" has no definition of "å" (liblouis/liblouis#2261). 3 that used
+  compiles too (`louis check-table`, like `lou_checktable`); `ht-g1.utb` only with
+  liblouis#2190, as its `base` rule for "Å" has no definition of "å" without it
+  (liblouis/liblouis#2261). 3 that used
   to fail were table-authoring bugs, not louis-rs gaps, and have since been fixed
   upstream (liblouis/liblouis#2070, #2071, #2072); the last one was ours, an
   escaped `"\\"` multipass operand in `it-it-comp6.utb:248`, fixed in 4980ced

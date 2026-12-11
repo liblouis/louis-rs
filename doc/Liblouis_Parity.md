@@ -11,13 +11,12 @@ behave the same as liblouis, and if it doesn't, that's a bug:
 
 ## How close
 
-Measured at louis-rs `8d4de3f` against liblouis `f1aacd88` plus the open pull requests
+Measured at louis-rs `0c0cc5e` against liblouis `f1aacd88` plus the open pull requests
 [#2176](https://github.com/liblouis/liblouis/pull/2176),
 [#2190](https://github.com/liblouis/liblouis/pull/2190),
 [#2194](https://github.com/liblouis/liblouis/pull/2194),
 [#2196](https://github.com/liblouis/liblouis/pull/2196),
-[#2197](https://github.com/liblouis/liblouis/pull/2197),
-[#2232](https://github.com/liblouis/liblouis/pull/2232) and
+[#2197](https://github.com/liblouis/liblouis/pull/2197) and
 [#2255](https://github.com/liblouis/liblouis/pull/2255), which adds the `display:` keys
 that tests relying on liblouis's display fallback need. Without #2196 and #2197,
 `it-it-comp6.utb` and `th-g2.ctb` don't load (see `_N` in
@@ -25,12 +24,12 @@ that tests relying on liblouis's display fallback need. Without #2196 and #2197,
 
 |                                |                |
 |--------------------------------|----------------|
-| Assertions run                 | 2 242 770      |
+| Assertions run                 | 2 242 882      |
 | Pass                           | **99.5%**      |
-| Fail                           | 143 (0.006%)   |
+| Fail                           | 147 (0.007%)   |
 | Expected failure               | 0.5%           |
 | Skipped                        | 2 323          |
-| Tables that compile            | all but one    |
+| Tables that compile            | all            |
 
 Forward and backward combined. "Expected failure" means tests liblouis itself marks as
 failing (`xfail`), and louis-rs fails them too. Going the other way, 28 tests that
@@ -55,7 +54,7 @@ cargo run --release -- check \
 ```
 
 and the table figure, which compiles each table on its own in both directions as
-liblouis's `lou_checktable` does, with:
+liblouis's `lou_checktable` does, against the same liblouis, with:
 
 ```sh
 cargo build --release
@@ -66,10 +65,10 @@ done
 ```
 
 The few files it lists are fragments that only work when included in another table;
-liblouis can't compile them on their own either. The one exception is `ht-g1.utb`: it
-includes `fr-bfu-comp6-puncs-math.uti`, whose `base uppercase \x00C5 \x00e5` needs a
-definition of "å" that `ht-g1.utb` doesn't have. louis-rs refuses a `base` rule whose
-base character isn't defined; liblouis compiles the table, and translates "å" as
+liblouis can't compile them on their own either. Without #2190, `ht-g1.utb` is listed
+too: it includes `fr-bfu-comp6-puncs-math.uti`, whose `base uppercase \x00C5 \x00e5`
+needs a definition of "å" that `ht-g1.utb` doesn't have. louis-rs refuses a `base` rule
+whose base character isn't defined; liblouis compiles the table, and translates "å" as
 `'\x00e5'`
 ([liblouis/liblouis#2261](https://github.com/liblouis/liblouis/issues/2261)).
 
