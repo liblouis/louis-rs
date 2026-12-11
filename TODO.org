@@ -78,14 +78,6 @@
     the sentinel unreachable the normalization becomes dead code, if
     they document it as contract we may instead have to match ~-1~
     semantics for the total-deletion case.
-- [ ] Backward translation of word/group signs sometimes
-  corrupts unrelated surrounding text instead of just failing to
-  contract, e.g. sw-ke-dictionary.yaml backward lookups splicing in
-  unrelated dictionary words ("wote" -> "wizaraote"), or a "be"
-  wordsign backward-translating to "bb"
-- [ ] Single-letter words get a spurious letter-sign prefix inserted
-  (e.g. "a" -> ⠰⠁, "u" -> ⠰⠥) — seen across unrelated tables
-  (en-us-g2, sw-ke), likely one shared root cause
 - [ ] Missing leading indicator when it would apply at the very start
   of the input string (seen in en-ueb-computer-code.yaml: ".count" is
   missing its leading ";" marker that mid-string occurrences get)
