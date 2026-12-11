@@ -253,8 +253,9 @@ impl Translator {
         Self(self.0.with_display(encoding.compile(direction)))
     }
 
-    /// The emphasis classes the tables declare with `emphclass`, such as `italic` or
-    /// `bold`, in the order they declare them: the classes an [`EmphasisSpan`] can name.
+    /// The classes an [`EmphasisSpan`] can name: those the tables declare with
+    /// `emphclass`, such as `italic` or `bold`, in the order they declare them, then
+    /// [`EmphasisSpan::COMPUTER_BRAILLE`], which needs no declaration.
     pub fn emphasis_classes(&self) -> impl Iterator<Item = &str> {
         self.0.emphasis_classes().iter().map(String::as_str)
     }
@@ -557,7 +558,7 @@ mod tests {
         let translator = Translator::from_table_source(table, Direction::Forward).unwrap();
         assert_eq!(
             translator.emphasis_classes().collect::<Vec<_>>(),
-            ["italic", "bold"]
+            ["italic", "bold", "computer_braille"]
         );
     }
 

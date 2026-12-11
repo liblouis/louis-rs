@@ -1,5 +1,5 @@
 use crate::{
-    Direction, Emphasis,
+    Direction, Emphasis, EmphasisSpan,
     parser::{AnchoredRule, HasDirection, Rule},
     translator::{
         CompileError, CompileErrorKind, PositionMap, ResolvedTranslation, TranslationOptions,
@@ -118,13 +118,16 @@ impl TranslationPipeline {
             steps.push(Transformation::Post(transform));
         }
         let mut emphasis_classes: Vec<String> = Vec::new();
-        for rule in rules {
+        for rule in &rules {
             if let Rule::Emphclass { name } = &rule.rule
                 && !emphasis_classes.contains(name)
             {
                 emphasis_classes.push(name.clone());
             }
         }
+        // A span can name computer braille without a declaration; a table cannot declare
+        // it, as a class name has no `_`
+        emphasis_classes.push(EmphasisSpan::COMPUTER_BRAILLE.to_string());
         let steps = match direction {
             Direction::Forward => {
                 // Unicode braille, until a braille encoding replaces it (`with_display`)

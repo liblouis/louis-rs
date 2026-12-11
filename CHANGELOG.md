@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   no longer ends an open capitals word.
 
 ### Fixed
+- `Translator::emphasis_classes` also lists `computer_braille`, after the
+  declared classes: an `EmphasisSpan` can name it without a declaration
+  (#121).
 - In a `match` rule, `-` is the empty pattern only when it is the whole
   pattern. A pattern starting with a hyphen, such as `-abc`, matches a
   literal hyphen instead of being taken as empty with the rest dropped

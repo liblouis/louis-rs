@@ -17,8 +17,9 @@ impl EmphasisSpan {
     /// declares with the `emphclass` opcode, e.g. `"italic"`, `"bold"` or `"underline"`, or
     /// [`COMPUTER_BRAILLE`](Self::COMPUTER_BRAILLE), `"computer_braille"`, which needs no
     /// declaration: its characters are translated in computer braille, between the table's
-    /// `begcomp` and `endcomp` indicators and with its `comp6` rules. A span of any other
-    /// class is ignored.
+    /// `begcomp` and `endcomp` indicators and with its `comp6` rules. It cannot clash with
+    /// a declared class, as a declared class name has no `_`. A span of any other class is
+    /// ignored.
     pub fn new(class: impl Into<String>, range: Range<usize>) -> Self {
         Self {
             class: class.into(),
