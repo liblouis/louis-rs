@@ -1,4 +1,4 @@
-* Todo
+* Todo [0/2]
 - [ ] Let a ~Translator~ be built from a metadata query, as liblouis
   allows
   - ~louis::metadata::Index~ is public library API now, built from
@@ -21,42 +21,14 @@
     [[file:doc/Translation_Performance.md][Translation Performance]]: where the
     time goes, four ideas with sketches and numbers, what was measured and
     turned out worse, and the standing lessons. Keep it there rather than here.
-* Known gaps
-- [ ] ~joinword~ before a ~compbrl~ string: liblouis does not join when
-  the next word contains one, such as a URL (~noCompbrlAhead~),
-  louis-rs does. It needs a lookahead over the ~compbrl~ matches of
-  that word.
-- [ ] A ~context~ rule's ~*~ backward: liblouis puts in the character
-  each copied cell defines (~copyCharacters~ in
-  ~lou_backTranslateString.c~), louis-rs copies the cells as they
-  are. Only ~ru-litbrl.ctb~ has such rules (three, all ~nofor~). It
-  needs a map from cells to the character that defined them; the
-  backward character definitions live in the trie, which the regexp
-  VM can't reach.
-- [ ] ~_N~ only before or after the tests it steps over: the parser
-  turns a leading ~_N~ into a look-behind and a trailing one into a
-  look-ahead (~Test~'s ~lookbehind~, ~body~, ~lookahead~), and rejects
-  any other with ~MisplacedLookback~.
-  - Three inline tables in liblouis's own unit tests use other shapes
-    and no longer load, so 5 tests don't run: ~[$d5]_6~ and
-    ~[$d5]_5~ (step back into the bracket) in ~multipass-forward.yaml~
-    and ~multipass-backward.yaml~, and ~_["fu"]~ ("should fail if _
-    goes negative") in ~multipass.yaml~. Propose a liblouis PR that
-    tests the same with the two supported shapes, e.g. ~_$a["u"]~ at
-    the start of the input.
-  - The real tables' three middle ~_N~s are fixed upstream in
-    liblouis#2196 (~it-it-comp6.utb~) and #2197 (~th-g2.ctb~); until
-    they land, those two tables don't load.
+
+* Known gaps [0/3]
 - [ ] Multipass: ~it-it-comp6~'s
   ~pass2 #1=1#2=1#3=0#4=0!%brlnonumsign[@⠽]~ (the closing brace) is
   missed in ~{[(2x+3y)]*2y}=32~ backward after ~#1=1#5=0[@⠸$u] #5=1*~
   consumes ⠸⠽ in one step. Check liblouis's pass semantics first: as
   with ~context~ rules, not matching inside a jumped-over span may be
   correct.
-- [ ] Back-translated emphasis indicators whose cells are also a
-  character's (Dutch ⠸ is ~begemphword~ and "_"): which one the cells
-  are is decided by ad-hoc boundary checks. See
-  [[file:doc/adr/0034-backward-shared-emphasis-cells.org][ADR-0034]] (PROPOSED), #89.
 - [ ] ~nocross~ only checks whether the matched candidate substring can
   hyphenate anywhere, not whether a break falls inside *that*
   candidate's span within the enclosing word (liblouis's real,
@@ -64,37 +36,14 @@
   position-aware ~HyphenationTable~ query plus correct
   enclosing-word-bounds computation in ~nocross_candidates()~
   (~src/translator/table/primary.rs~).
-- [ ] Isolated single-letter capitalization (capsletter vs.
-  begcapsword tier): engine unchanged, table rule for now
-  (liblouis#2194), a new opcode once liblouis agrees — see
-  [[file:doc/adr/0009-capsletter-vs-begcapsword.org][ADR-0009]] (PROPOSED).
-- [-] inpos + outpos mapping
-  - [ ] One ~cursorPos~ mismatch in ~fr-bfu-g2_harness.yaml~, off by one
-    on a math-expression/number-sign case — the last position mismatch
-    left in the suite
-  - [ ] liblouis' undocumented ~-1~ "no output position" value is
-    normalized to 0 when reading YAML (~pos_value~, ~louis-cli/src/yaml.rs~).
-    That's a guess at intent, pending [[https://github.com/liblouis/liblouis/issues/2080][liblouis#2080]]: if upstream makes
-    the sentinel unreachable the normalization becomes dead code, if
-    they document it as contract we may instead have to match ~-1~
-    semantics for the total-deletion case.
-- [ ] Missing leading indicator when it would apply at the very start
-  of the input string (seen in en-ueb-computer-code.yaml: ".count" is
-  missing its leading ";" marker that mid-string occurrences get)
-- [ ] Numeric-mode/capital-sign interaction: letters used as
-  pseudo-digits (e.g. Rwandan-style date/verse references in
-  rw-rw-g1.yaml) incorrectly receive a capital sign even though
-  they're inside number context
-- [ ] Back-translation of a lone cell carrying both a ~prepunc~ and a
-  ~postpunc~ rule (e.g. ~⠠⠦~, ~⠠⠴~, ~⠰⠦~ in the yaml tests) is
-  ambiguous: the cell both begins and ends a word, so both rules apply.
-  liblouis takes whichever comes first in the table, and so do we now
-  that weight no longer ranks them. Rule-order dependent per ADR-0016, so a
-  candidate for a table fix rather than for copying liblouis.
-- [ ] Malayalam conjunct/reph rule: a specific virama/conjunct
-  sequence consistently produces ⠗ instead of the expected ⠻
-  (ml.yaml)
-* Test suite gaps
+- [ ] inpos + outpos mapping: liblouis' undocumented ~-1~ "no output
+  position" value is normalized to 0 when reading YAML (~pos_value~,
+  ~louis-cli/src/yaml.rs~). That's a guess at intent, pending
+  [[https://github.com/liblouis/liblouis/issues/2080][liblouis#2080]]: if upstream makes the sentinel unreachable the
+  normalization becomes dead code, if they document it as contract we
+  may instead have to match ~-1~ semantics for the total-deletion case.
+
+* Test suite gaps [0/2]
 Tests in liblouis's YAML files that louis-rs never runs, so they report
 neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
 - [ ] Blocks skipped because their table won't load (reported on
@@ -104,10 +53,14 @@ neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
     out every block of ~multipass-vs-match.yaml~.
   - 4: ~ht.yaml~, ~ht-g1.utb~'s ~base~ rule for "Å" without an "å"
     (liblouis#2261).
-  - 4: ~_N~ in the middle of a test (~multipass.yaml~,
-    ~multipass-forward.yaml~, ~multipass-backward.yaml~, see the ~_N~
-    entry above), plus ~th.yaml~ and ~spaces.yaml~ until liblouis#2196
-    and #2197 land.
+  - 5: ~_N~ other than before or after the tests it steps over, which
+    louis-rs rejects on purpose
+    ([[file:doc/adr/0024-lookback-as-lookaround.org][ADR-0024]]). ~th.yaml~ and ~spaces.yaml~ load once liblouis#2196
+    and #2197 land. ~multipass.yaml~, ~multipass-forward.yaml~ and
+    ~multipass-backward.yaml~ step back into the bracket (~[$d5]_6~,
+    ~[$d5]_5~) or before the input (~_["fu"]~): propose a liblouis PR
+    that tests the same with the two supported shapes, e.g. ~_$a["u"]~
+    at the start of the input.
   - 2: ~grouping~ and its ~{name~/~}name~ operands, one block each in
     ~multipass-forward.yaml~ and ~multipass-backward.yaml~ (reported as
     ~EmptyTest~). Deliberately not implemented, see

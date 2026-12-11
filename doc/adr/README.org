@@ -42,4 +42,4 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | ACCEPTED   |
 | [[file:0032-backward-number-mode.org][ADR-0032]] | Back-translated number mode from the rules applied | ACCEPTED   |
 | [[file:0033-backward-capitals-scopes.org][ADR-0033]] | Back-translated capitals as scopes of the indicators applied | ACCEPTED   |
-| [[file:0034-backward-shared-emphasis-cells.org][ADR-0034]] | Back-translated emphasis indicators that are also characters | PROPOSED   |
+| [[file:0034-backward-shared-emphasis-cells.org][ADR-0034]] | Back-translated emphasis indicators that are also characters | ACCEPTED   |

@@ -2,7 +2,7 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0034: Back-translated emphasis indicators that are also characters
+* ACCEPTED ADR-0034: Back-translated emphasis indicators that are also characters
 - Deciders :: CE
 - Date :: [2026-12-09 Wed]
 
