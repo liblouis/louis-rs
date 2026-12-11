@@ -282,7 +282,8 @@ impl YAMLParser {
     /// translation output is empty, i.e. when an input char has no output position to point at
     /// (see `outputPos[k] = -1` in liblouis' `lou_translateString.c`). That only ever happens
     /// for the whole array at once, and we express the same thing as position 0, so normalize
-    /// the sentinel away here instead of carrying it into the comparison.
+    /// the sentinel away here instead of carrying it into the comparison. The `-1` is
+    /// undocumented and may go or be documented upstream (liblouis/liblouis#2080).
     fn pos_value(&mut self) -> Result<usize, ParseError> {
         let value = self.scalar()?;
         match value.parse::<usize>() {

@@ -22,27 +22,6 @@
     time goes, four ideas with sketches and numbers, what was measured and
     turned out worse, and the standing lessons. Keep it there rather than here.
 
-* Known gaps [0/3]
-- [ ] Multipass: ~it-it-comp6~'s
-  ~pass2 #1=1#2=1#3=0#4=0!%brlnonumsign[@⠽]~ (the closing brace) is
-  missed in ~{[(2x+3y)]*2y}=32~ backward after ~#1=1#5=0[@⠸$u] #5=1*~
-  consumes ⠸⠽ in one step. Check liblouis's pass semantics first: as
-  with ~context~ rules, not matching inside a jumped-over span may be
-  correct.
-- [ ] ~nocross~ only checks whether the matched candidate substring can
-  hyphenate anywhere, not whether a break falls inside *that*
-  candidate's span within the enclosing word (liblouis's real,
-  positional check, ~syllableBreak()~). Fixing this needs a
-  position-aware ~HyphenationTable~ query plus correct
-  enclosing-word-bounds computation in ~nocross_candidates()~
-  (~src/translator/table/primary.rs~).
-- [ ] inpos + outpos mapping: liblouis' undocumented ~-1~ "no output
-  position" value is normalized to 0 when reading YAML (~pos_value~,
-  ~louis-cli/src/yaml.rs~). That's a guess at intent, pending
-  [[https://github.com/liblouis/liblouis/issues/2080][liblouis#2080]]: if upstream makes the sentinel unreachable the
-  normalization becomes dead code, if they document it as contract we
-  may instead have to match ~-1~ semantics for the total-deletion case.
-
 * Test suite gaps [0/2]
 Tests in liblouis's YAML files that louis-rs never runs, so they report
 neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
