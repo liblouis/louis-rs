@@ -11,7 +11,7 @@ behave the same as liblouis, and if it doesn't, that's a bug:
 
 ## How close
 
-Measured at louis-rs `0c0cc5e` against liblouis `f1aacd88` plus the open pull requests
+Measured at louis-rs `da71abe` against liblouis `f1aacd88` plus the open pull requests
 [#2176](https://github.com/liblouis/liblouis/pull/2176),
 [#2190](https://github.com/liblouis/liblouis/pull/2190),
 [#2194](https://github.com/liblouis/liblouis/pull/2194),
@@ -24,9 +24,9 @@ that tests relying on liblouis's display fallback need. Without #2196 and #2197,
 
 |                                |                |
 |--------------------------------|----------------|
-| Assertions run                 | 2 242 882      |
+| Assertions run                 | 2 242 904      |
 | Pass                           | **99.5%**      |
-| Fail                           | 147 (0.007%)   |
+| Fail                           | 96 (0.004%)    |
 | Expected failure               | 0.5%           |
 | Skipped                        | 2 323          |
 | Tables that compile            | all            |
@@ -92,7 +92,7 @@ what BRLTTY and TalkBack need; its README lists what is missing.
 |-------------------------------------------------------|-----------------------------------------------------------------------------------------------|
 | `lou_translate`, `lou_translateString`                | `Translator::translate_with_options`, or `translate` for just the output                      |
 | `lou_backTranslate`, `lou_backTranslateString`        | The same, with a `Direction::Backward` translator                                              |
-| `inputPos`, `outputPos`, `cursorPos`                  | `TranslationResult::input_positions`, `output_positions`, `cursor_position`; four known mismatches across the whole suite |
+| `inputPos`, `outputPos`, `cursorPos`                  | `TranslationResult::input_positions`, `output_positions`, `cursor_position`; two known mismatches across the whole suite, both of the cursor |
 | `typeform`, forward and backward                      | `Emphasis`, as spans of named classes: `TranslationOptions::with_emphasis` going in, `TranslationResult::emphasis` coming out |
 | `lou_getEmphClasses`, `lou_getTypeformForEmphClass`   | `Translator::emphasis_classes`; spans name their class, so no typeform bits are needed           |
 | `lou_compileString`                                   | `Translator::from_table_source` compiles a whole table from a string; no adding rules to a table already loaded |
@@ -113,26 +113,23 @@ which is what `dotsIO | ucBrl` gives, unless given a `BrailleEncoding`.
 ## Known wrong output
 
 If you translate one of the languages below, these are the errors to expect. Failure
-counts are the `Failure` lines `check` prints for each file, rounded.
+counts are the `Failure` lines `check` prints for each file.
 
 | Tables                                | Failing | What goes wrong                                                                                                                                                                       |
 |---------------------------------------|--------:|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Russian (`ru`)                        |     ≈52 | Forward, the alphabet indicators repeat ("ВДНХ" gives ⠘⠘⠘⠺⠘⠘⠘⠙…, not ⠘⠘⠺⠙⠝⠓, and "HАH" ⠨⠓⠘⠘⠁⠨⠓): several zero-width `context` rules fire at one position, where liblouis fires one ([#107](https://github.com/liblouis/louis-rs/issues/107)). Backward, the negated `context` test that ends a sequence of capitals or Latin letters takes the cell after it, so ⠲ comes out as itself ("ВДНХ⠲"); a deliberate difference, see [liblouis#2252](https://github.com/liblouis/liblouis/issues/2252). |
-| German detailed (`de-g0-detailed`, `de-g1-detailed`), backward |       3 | After a number, ⠠ is read as an apostrophe (⠼⠓⠠⠋⠁⠉⠓ gives "8'fach", not "8fach"). |
-| everything else                       |     ≈85 | 24 files, each with 20 failures or fewer.                                                                                                                                    |
-
-**Backward translation** is where louis-rs is weakest. The word-boundary checks
-(`word_start` and friends) only work forward, and backward
-`capsletter`/`begcapsword` fails in `hu-hu-g1` ([#4](https://github.com/liblouis/louis-rs/issues/4)).
+| Spanish grade 2 (`es-g2`), forward    |      20 | Words with foreign spellings lose the ⠐ in front ("newton" gives ⠝⠑⠺⠞⠕⠝, not ⠐⠝⠑⠺⠞⠕⠝): two table rules rely on `$x`, fixed by [liblouis#2259](https://github.com/liblouis/liblouis/pull/2259). |
+| Russian (`ru`), backward              |       9 | Where a sequence of capitals or Latin letters ends, the next indicator comes out as undefined (⠨⠨⠁⠃⠼⠁⠭ gives "AB\\3456/ащ", not "AB1щ"): the negated `context` test that ends the sequence takes the cell after it, a deliberate difference, see [liblouis#2252](https://github.com/liblouis/liblouis/issues/2252). After a comma, Latin mode carries on ([#125](https://github.com/liblouis/louis-rs/issues/125)). One test writes an ASCII space in Unicode braille, fixed by [liblouis#2282](https://github.com/liblouis/liblouis/pull/2282). |
+| German detailed (`de-g0-detailed`, `de-g1-detailed`), backward |  3 each | After a number, ⠠ is read as an apostrophe (⠼⠓⠠⠋⠁⠉⠓ gives "8'fach", not "8fach"). |
+| everything else                       |      61 | 22 files, each with 8 failures or fewer. |
 
 ## Not yet measured
 
-About 40 blocks in liblouis's YAML files don't run, because their table or include
-can't be found, their YAML doesn't parse, or, in three of liblouis's own multipass
-tests, a `_N` steps back into a bracket. Those tests report neither pass nor fail;
-the list is under "Test suite gaps" in [TODO.org](../TODO.org). The `hyphenate`,
-`hyphenateBraille` and `display` test modes aren't run either; they're counted as
-skipped.
+17 blocks in liblouis's YAML files don't run, because their metadata query doesn't
+find exactly one table, their table doesn't compile in louis-rs, or, in three of
+liblouis's own multipass tests, a `_N` steps back into a bracket. Those tests
+report neither pass nor fail; the list is under "Test suite gaps" in
+[TODO.org](../TODO.org). The `hyphenate`, `hyphenateBraille` and `display` test modes
+aren't run either; they're counted as skipped.
 
 ---
 

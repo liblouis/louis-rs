@@ -22,8 +22,6 @@ Tests in liblouis's YAML files that louis-rs never runs, so they report
 neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
 - [ ] Blocks skipped because their table won't load (reported on
   stderr):
-  - 1: ~multipass-vs-match.yaml~'s character classes, whose ~match~
-    table uses ~%m~ (math), not accepted in a ~match~ pattern (#118).
   - 4: ~ht.yaml~, ~ht-g1.utb~'s ~base~ rule for "Å" without an "å"
     (liblouis#2261).
   - 5: ~_N~ other than before or after the tests it steps over, which
