@@ -807,6 +807,15 @@ mod tests {
     }
 
     #[test]
+    fn a_backward_context_rule_writes_the_characters_of_the_cells_it_copies() {
+        // `*` copies the cell, which comes out as the character it defines (#90)
+        let table = "letter a 1\nletter b 12\nspace \\s 0\nnofor context [@1] *\n";
+        let translator = Translator::from_table_source(table, Direction::Backward).unwrap();
+        assert_eq!(translator.translate("⠁⠃"), "ab");
+        assert_eq!(translator.translate("⠃⠀⠁"), "b a");
+    }
+
+    #[test]
     fn a_context_rule_writes_an_undefined_character_it_copies_as_undefined() {
         // the text before `[` is copied, and "中" has no definition (#122)
         let table = "lowercase a 1\nuppercase B 12\nnoback context !$U[]$U @6\n";

@@ -1856,19 +1856,16 @@ impl PrimaryTable {
                     );
                 }
                 Rule::Context { test, action, .. } => {
-                    // Forward, `*` translates the characters between `[` and `]` by their
-                    // character definitions
-                    let capture_target = match direction {
-                        Direction::Forward => TranslationTarget::TranslateCapture,
-                        Direction::Backward => TranslationTarget::Capture,
-                    };
+                    // `*` translates the characters between `[` and `]` by their character
+                    // definitions: forward a character to its cells, backward a cell to its
+                    // character
                     builder.context_patterns.insert(
                         test,
                         action,
                         rule,
                         TranslationStage::Main,
                         ctx,
-                        &capture_target,
+                        &TranslationTarget::TranslateCapture,
                         direction,
                     )?;
                 }
