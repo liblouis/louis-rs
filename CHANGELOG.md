@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased] - ReleaseDate
 
 ### Fixed
+- A `context` rule writes an undefined character like any other
+  undefined character, not as itself (#122).
 - Positions: a character a `context` or pass rule copies maps to its
   copy (#114).
 - A `match` pattern accepts `%m`, the characters of the `math` opcode,

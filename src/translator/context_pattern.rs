@@ -8,6 +8,7 @@ use crate::parser::{Action, ActionInstruction, Direction, Quantifier, Test, Test
 
 use crate::parser::multipass::test::Operator;
 use crate::parser::{AnchoredRule, Attribute, CharacterClass, CharacterClasses};
+use crate::translator::character_writer::CharacterWriter;
 use crate::translator::effect::{Effect, Environment};
 use crate::translator::regexp::{Comparison, CompiledRegexp, FirstCharIndex, Regexp};
 use crate::translator::swap::SwapClasses;
@@ -15,9 +16,7 @@ use crate::translator::table::TableContext;
 use crate::translator::translation::{
     Translation, TranslationTarget, TranslationTargets, UnresolvedTranslation,
 };
-use crate::translator::{
-    CharacterDefinition, CompileError, CompileErrorKind, ResolvedTranslation, TranslationStage,
-};
+use crate::translator::{CompileError, CompileErrorKind, ResolvedTranslation, TranslationStage};
 
 impl Regexp {
     /// The body and the look-ahead, which is matched but never consumed, see [`Test`]. The
@@ -345,11 +344,11 @@ impl ContextPatterns {
     /// translated — needed to honor liblouis' `` ` `` ("beginning of input") test anchor,
     /// which can appear anywhere in a compiled pattern (see [`Regexp::StartAnchor`]).
     ///
-    /// `fallback_definitions` are the table's character definitions, which the action's `*`
-    /// uses in a forward `context` rule.
+    /// `writer` writes the characters the action's `*` translates in a forward `context`
+    /// rule.
     ///
     /// A rule matches at the cursor and consumes the text before its `[` too, which comes
-    /// out as a [`TranslationTarget::TranslateCapture`] by `fallback_definitions`. The
+    /// out as a [`TranslationTarget::TranslateCapture`] by `writer`. The
     /// candidate's `offset` is the number of those characters, and each of them maps to its
     /// own output, see [`PositionMapping`](crate::translator::translation::PositionMapping).
     pub fn find(
@@ -358,20 +357,18 @@ impl ContextPatterns {
         preceding: &str,
         env: &Environment,
         at_start: bool,
-        fallback_definitions: &CharacterDefinition,
+        writer: &CharacterWriter,
     ) -> Vec<ResolvedTranslation> {
         self.index
             .candidates(input)
             .iter()
             .filter_map(|&i| {
                 let r = &self.regexps[i];
-                let found = r
-                    .main
-                    .find_anchored(input, env, at_start, fallback_definitions)?;
+                let found = r.main.find_anchored(input, env, at_start, writer)?;
                 match &r.lookbehind {
                     // the weight counts the look-behind too, as in a single forward run
                     Some(lookbehind) => lookbehind
-                        .find_anchored(preceding, env, false, fallback_definitions)
+                        .find_anchored(preceding, env, false, writer)
                         .map(|l| {
                             let weight = found.weight() + l.weight();
                             found.with_weight(weight)
@@ -386,7 +383,7 @@ impl ContextPatterns {
                 }
                 let before: String = input.chars().take(offset).collect();
                 let (mut output, mut mappings) =
-                    TranslationTarget::TranslateCapture.resolve(&before, fallback_definitions);
+                    TranslationTarget::TranslateCapture.resolve(&before, writer);
                 let len = output.chars().count();
                 mappings.extend(t.mappings().iter().map(|m| m.shifted(offset, len)));
                 output.push_str(t.output());
@@ -820,11 +817,11 @@ mod tests {
             ResolvedTranslation::new("abc", "A_B_C", 3, TranslationStage::Main, origin.clone());
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("abc", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("abc", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         assert_eq!(
-            patterns.find("def", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("def", "", &env, true, &CharacterWriter::default()),
             []
         );
     }
@@ -853,12 +850,12 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 1, 3));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("abc", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("abc", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         assert!(
             patterns
-                .find("def", "", &env, true, &CharacterDefinition::default())
+                .find("def", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -887,13 +884,13 @@ mod tests {
         let patterns = builder.build();
         // matches when `input` truly starts at position 0 of the whole string being translated
         assert_eq!(
-            patterns.find("a", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("a", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         // does not match when we are mid-string, even though the substring looks identical
         assert!(
             patterns
-                .find("a", "", &env, false, &CharacterDefinition::default())
+                .find("a", "", &env, false, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -922,13 +919,13 @@ mod tests {
         let patterns = builder.build();
         // matches when "a" is exactly the whole remaining input
         assert_eq!(
-            patterns.find("a", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("a", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         // does not match when there is trailing input after "a"
         assert!(
             patterns
-                .find("ab", "", &env, true, &CharacterDefinition::default())
+                .find("ab", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -961,12 +958,12 @@ mod tests {
             ResolvedTranslation::new("a", "X", 1, TranslationStage::Main, origin.clone());
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("a", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("a", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         assert!(
             patterns
-                .find("a", "", &env, false, &CharacterDefinition::default())
+                .find("a", "", &env, false, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -996,11 +993,11 @@ mod tests {
         // "not at the beginning" -- opposite of `context_at_beginning_anchor`
         assert!(
             patterns
-                .find("a", "", &env, true, &CharacterDefinition::default())
+                .find("a", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
         assert_eq!(
-            patterns.find("a", "", &env, false, &CharacterDefinition::default()),
+            patterns.find("a", "", &env, false, &CharacterWriter::default()),
             [translation]
         );
     }
@@ -1037,19 +1034,19 @@ mod tests {
         // candidates, counts the digit too
         let translation = ResolvedTranslation::new("b", "X", 2, stage, origin.clone());
         assert_eq!(
-            patterns.find("b", "a", &env, false, &CharacterDefinition::default()),
+            patterns.find("b", "a", &env, false, &CharacterWriter::default()),
             [translation]
         );
         // does not fire when the preceding character isn't a digit
         assert!(
             patterns
-                .find("b", "b", &env, false, &CharacterDefinition::default())
+                .find("b", "b", &env, false, &CharacterWriter::default())
                 .is_empty()
         );
         // nor at the start of the input, with nothing before it
         assert!(
             patterns
-                .find("b", "", &env, true, &CharacterDefinition::default())
+                .find("b", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -1085,13 +1082,13 @@ mod tests {
         // is 2, reflecting the whole "b"+"z" span that was checked
         let translation = ResolvedTranslation::new("b", "X", 2, stage, origin.clone());
         assert_eq!(
-            patterns.find("bz", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("bz", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         // does not fire when followed by a digit
         assert!(
             patterns
-                .find("b1", "", &env, true, &CharacterDefinition::default())
+                .find("b1", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -1130,7 +1127,7 @@ mod tests {
                     preceding,
                     &env,
                     preceding.is_empty(),
-                    &CharacterDefinition::default(),
+                    &CharacterWriter::default(),
                 )
                 .iter()
                 .map(|t| (t.output().to_string(), t.length()))
@@ -1186,17 +1183,17 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 0, 1));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("-", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("-", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         assert!(
             patterns
-                .find("-0", "", &env, true, &CharacterDefinition::default())
+                .find("-0", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
         assert!(
             patterns
-                .find("-", "", &env, false, &CharacterDefinition::default())
+                .find("-", "", &env, false, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -1232,12 +1229,12 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 0, 1));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("⠕⠐⠽", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("⠕⠐⠽", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         assert!(
             patterns
-                .find("⠕", "", &env, true, &CharacterDefinition::default())
+                .find("⠕", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -1273,12 +1270,12 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 1, 3));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("{{{abc}}}", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("{{{abc}}}", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         assert!(
             patterns
-                .find("def", "", &env, true, &CharacterDefinition::default())
+                .find("def", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
     }
@@ -1319,12 +1316,12 @@ mod tests {
         .with_mappings([PositionMapping::run(0, 0, 3), PositionMapping::run(3, 4, 3)].concat());
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("{{{abc}}}", "", &env, true, &CharacterDefinition::default()),
+            patterns.find("{{{abc}}}", "", &env, true, &CharacterWriter::default()),
             [translation]
         );
         assert!(
             patterns
-                .find("def", "", &env, true, &CharacterDefinition::default())
+                .find("def", "", &env, true, &CharacterWriter::default())
                 .is_empty()
         );
     }

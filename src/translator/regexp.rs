@@ -24,7 +24,8 @@ use character_set::CharacterSet;
 use smallvec::SmallVec;
 
 use crate::translator::{
-    CharacterDefinition, ResolvedTranslation,
+    ResolvedTranslation,
+    character_writer::CharacterWriter,
     effect::Environment,
     translation::{Resolve, Translation},
 };
@@ -738,7 +739,7 @@ impl CompiledRegexp {
     /// input, and without character definitions
     #[cfg(test)]
     pub fn find(&self, input: &str, env: &Environment) -> Option<ResolvedTranslation> {
-        self.find_anchored(input, env, false, &CharacterDefinition::default())
+        self.find_anchored(input, env, false, &CharacterWriter::default())
     }
 
     /// If the input matches the regular expression in the given environment return the associated
@@ -746,14 +747,13 @@ impl CompiledRegexp {
     ///
     /// `at_start` tells the VM whether this call's `input` begins at the true beginning of the
     /// original string being translated (see [`Regexp::StartAnchor`]), and
-    /// `fallback_definitions` are the table's character definitions, for a `TranslateCapture`
-    /// in the translation.
+    /// `writer` writes the characters of a `TranslateCapture` in the translation.
     pub fn find_anchored(
         &self,
         input: &str,
         env: &Environment,
         at_start: bool,
-        fallback_definitions: &CharacterDefinition,
+        writer: &CharacterWriter,
     ) -> Option<ResolvedTranslation> {
         let mut chars = input.chars();
         for expected in &self.prefix {
@@ -910,12 +910,9 @@ impl CompiledRegexp {
 
         matched.map(|(captured, consumed, length, index)| {
             let captured = &input[captured];
-            self.translations[index].clone().resolve(
-                captured,
-                consumed,
-                length,
-                fallback_definitions,
-            )
+            self.translations[index]
+                .clone()
+                .resolve(captured, consumed, length, writer)
         })
     }
 }

@@ -6,10 +6,11 @@ use crate::parser::{
     AnchoredRule, Attribute, CharacterClass, CharacterClasses, Pattern, Patterns, Side,
 };
 
+use crate::translator::character_writer::CharacterWriter;
 use crate::translator::effect::Environment;
 use crate::translator::regexp::{CompiledRegexp, FirstCharIndex, Regexp};
 use crate::translator::translation::Translation;
-use crate::translator::{CharacterDefinition, ResolvedTranslation, TranslationStage};
+use crate::translator::{ResolvedTranslation, TranslationStage};
 
 /// The zero-width anchor liblouis' `^`/`$` boundary marker means on this side of a `match` rule
 /// -- see [`Pattern::Boundary`].
@@ -198,22 +199,20 @@ impl MatchPatterns {
     /// of `preceding`, no flag for the start of the input is needed.
     pub fn find(&self, input: &str, preceding: &str) -> Vec<ResolvedTranslation> {
         let env = Environment::new();
-        let definitions = CharacterDefinition::default();
+        let writer = CharacterWriter::default();
         self.index
             .candidates(input)
             .iter()
             .filter_map(|&i| {
                 let r = &self.regexps[i];
-                let found = r.main.find_anchored(input, &env, false, &definitions)?;
+                let found = r.main.find_anchored(input, &env, false, &writer)?;
                 match &r.pre {
                     // the weight counts the whole match, `pre` included, as in a
                     // single forward run
-                    Some(pre) => pre
-                        .find_anchored(preceding, &env, false, &definitions)
-                        .map(|p| {
-                            let weight = found.weight() + p.weight();
-                            found.with_weight(weight)
-                        }),
+                    Some(pre) => pre.find_anchored(preceding, &env, false, &writer).map(|p| {
+                        let weight = found.weight() + p.weight();
+                        found.with_weight(weight)
+                    }),
                     None => Some(found),
                 }
             })

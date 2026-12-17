@@ -9,13 +9,14 @@ use log::warn;
 use crate::{
     Direction,
     parser::{
-        AnchoredRule, Braille, BrailleChar, BrailleChars, CharacterClass, CharacterClasses,
-        HasDirection, HasNocross, WithClass, WithMatch, in_definition_order,
+        AnchoredRule, Braille, CharacterClass, CharacterClasses, HasDirection, HasNocross,
+        WithClass, WithMatch, in_definition_order,
     },
     translator::{
-        CharacterDefinition, ClassConstraints, CompileError, ResolvedTranslation, Rule,
-        TranslationMode, TranslationOptions, TranslationStage,
+        ClassConstraints, CompileError, ResolvedTranslation, Rule, TranslationMode,
+        TranslationOptions, TranslationStage,
         beg_word::BegWordScanner,
+        character_writer::CharacterWriter,
         context_pattern::{ContextPatterns, ContextPatternsBuilder},
         effect::Environment,
         end_word::EndWordScanner,
@@ -44,33 +45,6 @@ use crate::{
     },
 };
 
-/// Spell an undefined character as the hex escape liblouis prints for it
-///
-/// The counterpart of [`unknown_dots`], for the forward direction. Every character
-/// has one, so this cannot fail. The result is still text: the caller renders it
-/// into braille, since that is the direction's output. Like liblouis' `_lou_showString`,
-/// the escape is quoted, and a code point takes `x` and at least four hex digits, `y`
-/// and five, or `z` and eight, so "…" is `'\x2026'`.
-fn unknown_hex(ch: char) -> String {
-    let code = u32::from(ch);
-    let escape = match format!("{code:x}").len() {
-        0..=4 => format!("x{code:04x}"),
-        5 => format!("y{code:x}"),
-        _ => format!("z{code:08x}"),
-    };
-    format!(r"'\{escape}'")
-}
-
-/// Spell an undefined braille cell as the dot numbers liblouis prints for it
-///
-/// The counterpart of [`unknown_hex`], for the backward direction. Back-translation
-/// writes text, so an undefined cell cannot be escaped as braille. liblouis spells out
-/// the dot numbers between a backslash and a slash, and uses `\\0/` for a cell with no
-/// dots. Returns `None` for a character that is not a braille cell.
-fn unknown_dots(ch: char) -> Option<String> {
-    BrailleChar::from_unicode(ch).map(|cell| format!("\\{}/", cell.dot_numbers()))
-}
-
 #[derive(Debug)]
 /// Character Translations map characters to a [`ResolvedTranslation`]. This cannot be done using
 /// the [`Trie`] as the trie provides a case insensitive mapping only. The [`CharacterTranslation`]
@@ -93,11 +67,11 @@ impl CharacterTranslation {
 
 #[derive(Debug)]
 pub struct PrimaryTable {
-    undefined: Option<String>,
-    /// Fallback character definitions that are used as a last resort to translate unknown
-    /// characters to their hex representation. Also lent to the `context` rules, whose `*`
-    /// translates the characters between `[` and `]` by them
-    fallback_definitions: CharacterDefinition,
+    /// How a character comes out by itself, when no rule takes it or when a `context` rule
+    /// translates it, see [`CharacterWriter`]
+    writer: CharacterWriter,
+    /// The same with `noUndefined`, which drops an undefined character
+    writer_no_undefined: CharacterWriter,
     /// A mapping of characters and their respective [`ResolvedTranslation`]
     character_translations: CharacterTranslation,
     /// The `digit` definitions that a `litdigit` overrides in `character_translations`:
@@ -428,11 +402,21 @@ impl PrimaryTableBuilder {
                 .flatten()
                 .collect(),
             ),
-            undefined: self.undefined,
+            writer: CharacterWriter::new(
+                ctx.character_definitions().clone(),
+                direction,
+                self.undefined.clone(),
+                false,
+            ),
+            writer_no_undefined: CharacterWriter::new(
+                ctx.character_definitions().clone(),
+                direction,
+                self.undefined,
+                true,
+            ),
             character_translations: self.character_translations,
             digit_definitions: self.digit_definitions,
             direction,
-            fallback_definitions: ctx.character_definitions().clone(),
             trie: self.trie,
             comp6_trie: self.comp6_trie,
             nocross_trie: self.nocross_trie,
@@ -2224,9 +2208,19 @@ impl PrimaryTable {
         preceding: &str,
         env: &Environment,
         at_start: bool,
+        options: &TranslationOptions,
     ) -> Vec<ResolvedTranslation> {
         self.context_patterns
-            .find(input, preceding, env, at_start, &self.fallback_definitions)
+            .find(input, preceding, env, at_start, self.writer(options))
+    }
+
+    /// How a character comes out by itself with `options`
+    fn writer(&self, options: &TranslationOptions) -> &CharacterWriter {
+        if options.modes().contains(TranslationMode::NoUndefined) {
+            &self.writer_no_undefined
+        } else {
+            &self.writer
+        }
     }
 
     pub fn trace(&self, input: &str, options: &TranslationOptions) -> Vec<ResolvedTranslation> {
@@ -2342,8 +2336,13 @@ impl PrimaryTable {
             // then search for context patterns, their look-behind checked backwards from the
             // cursor like `pre`. They match at the cursor and consume the text before their
             // brackets too.
-            let context_candidates =
-                self.context_candidates(chars.as_str(), reversed_preceding, &env, at_start);
+            let context_candidates = self.context_candidates(
+                chars.as_str(),
+                reversed_preceding,
+                &env,
+                at_start,
+                options,
+            );
             // merge the candidates from the context patters with the candidates from the plain translations
             candidates.extend(context_candidates);
 
@@ -2558,24 +2557,14 @@ impl PrimaryTable {
                 char_pos += 1;
                 if let Some(translation) = definition {
                     translations.push(translation.clone());
-                } else if let Some(ref replacement) = self.undefined {
-                    // there is a rule for undefined characters
+                } else {
+                    // an undefined character, by the `undefined` rule or as an escape
                     let translation = ResolvedTranslation::new(
                         &next_char.to_string(),
-                        replacement,
+                        &self.writer(options).write_undefined(next_char),
                         1,
                         TranslationStage::Main,
                         None, // FIXME: add the undefined rule here
-                    );
-                    translations.push(translation);
-                } else {
-                    // otherwise handle it as a undefined character
-                    let translation = ResolvedTranslation::new(
-                        &next_char.to_string(),
-                        &self.handle_undefined_char(next_char, options),
-                        1,
-                        TranslationStage::Main,
-                        None,
                     );
                     translations.push(translation);
                 }
@@ -2676,74 +2665,6 @@ impl PrimaryTable {
             .find(|t| t.length() > 0 && !matches!(t.rule(), Some(Rule::Space { .. })))
             .is_some_and(|t| matches!(t.rule(), Some(Rule::Joinword { .. })))
     }
-
-    fn handle_undefined_char(&self, ch: char, options: &TranslationOptions) -> String {
-        if options.modes().contains(TranslationMode::NoUndefined) {
-            // the caller asked for undefined input to be dropped
-            return String::new();
-        }
-        match self.direction {
-            // the output is braille, so the escape is spelled in braille
-            Direction::Forward => self.escape_to_braille(&unknown_hex(ch)),
-            // the output is text, so the escape is spelled in text, and a character
-            // that is not a cell has no dots to spell out
-            Direction::Backward => unknown_dots(ch).unwrap_or_else(|| unknown_hex(ch)),
-        }
-    }
-
-    /// Render the characters of an escape as braille, preferring the table's own
-    /// definitions and falling back to [`fallback`] for what it does not define. As in
-    /// liblouis, only a definition of one cell counts, so the escape keeps one cell per
-    /// character: `en-ueb-g1.ctb` writes a backslash as two cells, and the escape uses
-    /// the fallback's instead.
-    fn escape_to_braille(&self, escape: &str) -> String {
-        escape
-            .chars()
-            .map(|c| {
-                self.fallback_definitions
-                    .get(&c)
-                    .filter(|t| t.chars().count() == 1)
-                    .cloned()
-                    .unwrap_or_else(|| fallback(c).to_string())
-            })
-            .collect()
-    }
-}
-
-/// Map a char to dots according to the North American Braille Computer Code (NABCC)
-///
-/// A fallback mapping for character to braille in case the table does
-/// not provide a mapping. This is used as a last resort when printing
-/// unicode escapes for undefined characters when the table does not
-/// define the character mappings that are needed. Only the characters
-/// that [`PrimaryTable::handle_undefined_char`] can produce are mapped.
-fn fallback(ch: char) -> BrailleChars {
-    let dots = match ch {
-        '0' => "356",
-        '1' => "2",
-        '2' => "23",
-        '3' => "25",
-        '4' => "256",
-        '5' => "26",
-        '6' => "235",
-        '7' => "2356",
-        '8' => "236",
-        '9' => "35",
-        'a' => "1",
-        'b' => "12",
-        'c' => "14",
-        'd' => "145",
-        'e' => "15",
-        'f' => "124",
-        '\'' => "3",
-        // NABCC's backslash plus dot 7, as in liblouis' `_lou_charToFallbackDots`
-        '\\' => "12567",
-        'x' => "1346",
-        'y' => "13456",
-        'z' => "1356",
-        _ => unreachable!("no NABCC fallback for {ch:?}"),
-    };
-    BrailleChars::try_from(dots).expect("NABCC dot pattern is valid")
 }
 
 #[cfg(test)]
@@ -2754,17 +2675,6 @@ mod tests {
     use search_path::SearchPath;
 
     use crate::parser::{RuleParser, expand_includes};
-
-    #[test]
-    fn fallback_covers_every_escaped_char() {
-        // handle_undefined_char emits a quoted `\x`, `\y` or `\z` plus lowercase hex
-        // digits, so fallback must map all of them without hitting the unreachable arm
-        for c in r"'\xyz0123456789abcdef".chars() {
-            assert_eq!(fallback(c).len(), 1);
-        }
-        assert_eq!(fallback('a').to_string(), "\u{2801}"); // dot 1
-        assert_eq!(fallback('9').to_string(), "\u{2814}"); // dots 35, not 25
-    }
 
     fn parse_rule(source: &str) -> AnchoredRule {
         RuleParser::new(source).rule().unwrap().into()
@@ -2834,24 +2744,6 @@ mod tests {
     /// fixtures under `dictionaries/`.
     fn fixture_search_path() -> SearchPath {
         SearchPath::from(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")))
-    }
-
-    #[test]
-    fn test_unknown_hex() {
-        assert_eq!(unknown_hex('\u{4e2d}'), r"'\x4e2d'");
-        assert_eq!(unknown_hex('a'), r"'\x0061'");
-        assert_eq!(unknown_hex('\u{1f402}'), r"'\y1f402'");
-        assert_eq!(unknown_hex('\u{10ffff}'), r"'\z0010ffff'");
-    }
-
-    #[test]
-    fn test_unknown_dots() {
-        assert_eq!(unknown_dots('\u{28ff}'), Some(r"\12345678/".into()));
-        assert_eq!(unknown_dots('\u{2840}'), Some(r"\7/".into()));
-        assert_eq!(unknown_dots('\u{2800}'), Some(r"\0/".into()));
-        // virtual dots live in the private use area
-        assert_eq!(unknown_dots('\u{f0101}'), Some(r"\19/".into()));
-        assert_eq!(unknown_dots('a'), None);
     }
 
     #[test]

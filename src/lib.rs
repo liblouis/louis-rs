@@ -807,6 +807,26 @@ mod tests {
     }
 
     #[test]
+    fn a_context_rule_writes_an_undefined_character_it_copies_as_undefined() {
+        // the text before `[` is copied, and "中" has no definition (#122)
+        let table = "lowercase a 1\nuppercase B 12\nnoback context !$U[]$U @6\n";
+        let translator = Translator::from_table_source(table, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("a中B"), "⠁⠄⡳⠭⠲⠑⠆⠙⠄⠠⠃");
+        let no_undefined = TranslationOptions::default()
+            .with_modes([TranslationMode::NoUndefined].into_iter().collect());
+        let translate = |input| {
+            translator
+                .translate_with_options(input, &no_undefined)
+                .output()
+                .to_string()
+        };
+        assert_eq!(translate("a中B"), "⠁⠠⠃");
+        let with_rule = format!("undefined 123456\n{table}");
+        let translator = Translator::from_table_source(&with_rule, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("a中B"), "⠁⠿⠠⠃");
+    }
+
+    #[test]
     fn a_blank_cell_ends_a_number_although_the_no_break_space_continues_one() {
         // Swedish has `midendnumericmodechars \x00a0`, but its blank cell comes back as the
         // space, defined first, so "⠼⠁⠀⠃" is "1 b", not "1 2"

@@ -16,6 +16,7 @@ pub use trie::ClassConstraints;
 use crate::parser::{AnchoredRule, Braille, Rule};
 
 mod beg_word;
+mod character_writer;
 mod context_pattern;
 mod effect;
 mod end_word;

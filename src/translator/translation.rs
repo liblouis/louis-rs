@@ -3,7 +3,9 @@ use std::{cmp::Reverse, ops::Range, sync::Arc};
 use crate::{
     Direction,
     parser::{AnchoredRule, HasNocross, Rule},
-    translator::{CharacterDefinition, effect::Effect, regexp::CharacterRange, swap::Swapper},
+    translator::{
+        character_writer::CharacterWriter, effect::Effect, regexp::CharacterRange, swap::Swapper,
+    },
 };
 
 /// A translation can have multiple stages.
@@ -79,7 +81,7 @@ impl TranslationTarget {
     pub fn resolve(
         &self,
         captured: &str,
-        fallback_definitions: &CharacterDefinition,
+        writer: &CharacterWriter,
     ) -> (String, Vec<PositionMapping>) {
         match self {
             TranslationTarget::Literal(s) => (s.clone(), Vec::new()),
@@ -90,17 +92,9 @@ impl TranslationTarget {
             }),
             // FIXME: a character without a definition stays as it is, where liblouis's
             // putCharacter uses the `undefined` rule or the `\x…/` escape
-            TranslationTarget::TranslateCapture => copy_with_mappings(captured, |c| {
-                fallback_definitions
-                    .get(&c)
-                    .cloned()
-                    .or_else(|| {
-                        fallback_definitions
-                            .character(&c.to_string())
-                            .map(String::from)
-                    })
-                    .unwrap_or_else(|| c.to_string())
-            }),
+            TranslationTarget::TranslateCapture => {
+                copy_with_mappings(captured, |c| writer.write(c))
+            }
         }
     }
 }
@@ -183,14 +177,13 @@ impl std::fmt::Display for TranslationTargets {
 }
 
 pub trait Resolve {
-    /// `fallback_definitions` are the table's character definitions, for
-    /// [`TranslationTarget::TranslateCapture`]
+    /// `writer` writes the characters of a [`TranslationTarget::TranslateCapture`]
     fn resolve(
         self,
         captured: &str,
         consumed: CharacterRange,
         weight: usize,
-        fallback_definitions: &CharacterDefinition,
+        writer: &CharacterWriter,
     ) -> ResolvedTranslation;
 }
 
@@ -224,12 +217,12 @@ impl Resolve for UnresolvedTranslation {
         captured: &str,
         consumed: CharacterRange,
         weight: usize,
-        fallback_definitions: &CharacterDefinition,
+        writer: &CharacterWriter,
     ) -> ResolvedTranslation {
         let mut output = String::new();
         let mut mappings = Vec::new();
         for target in &self.output {
-            let (written, written_mappings) = target.resolve(captured, fallback_definitions);
+            let (written, written_mappings) = target.resolve(captured, writer);
             let len = output.chars().count();
             mappings.extend(written_mappings.iter().map(|m| m.shifted(0, len)));
             output.push_str(&written);
@@ -266,7 +259,7 @@ impl Resolve for Translation {
         captured: &str,
         consumed: CharacterRange,
         weight: usize,
-        fallback_definitions: &CharacterDefinition,
+        writer: &CharacterWriter,
     ) -> ResolvedTranslation {
         match self {
             Translation::Resolved(translation) => translation
@@ -274,7 +267,7 @@ impl Resolve for Translation {
                 .with_length(consumed.len())
                 .with_offset(consumed.start),
             Translation::Unresolved(unresolved) => {
-                unresolved.resolve(captured, consumed, weight, fallback_definitions)
+                unresolved.resolve(captured, consumed, weight, writer)
             }
         }
     }
@@ -650,6 +643,7 @@ impl ResolvedTranslation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::translator::CharacterDefinition;
     use crate::translator::swap::Swapper;
 
     #[test]
@@ -731,9 +725,10 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("abc", 0..3, 0, &definitions);
-        // `c` has no definition and stays as it is
-        assert_eq!(result.output(), "⠁⠃c");
+        let writer = CharacterWriter::new(definitions, Direction::Forward, Some("⠿".into()), false);
+        let result = translation.resolve("abc", 0..3, 0, &writer);
+        // `c` has no definition and comes out by the `undefined` rule
+        assert_eq!(result.output(), "⠁⠃⠿");
     }
 
     #[test]
@@ -744,7 +739,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("", 0..0, 0, &CharacterDefinition::default());
+        let result = translation.resolve("", 0..0, 0, &CharacterWriter::default());
 
         assert_eq!(result.input(), "");
         assert_eq!(result.output(), "");
@@ -758,7 +753,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("captured", 0..8, 0, &CharacterDefinition::default());
+        let result = translation.resolve("captured", 0..8, 0, &CharacterWriter::default());
 
         assert_eq!(result.input(), "captured");
         assert_eq!(result.output(), "captured");
@@ -776,7 +771,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("MIDDLE", 0..8, 0, &CharacterDefinition::default());
+        let result = translation.resolve("MIDDLE", 0..8, 0, &CharacterWriter::default());
 
         assert_eq!(result.input(), "MIDDLE");
         assert_eq!(result.output(), "<MIDDLE>");
@@ -796,7 +791,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("xyz", 0..8, 0, &CharacterDefinition::default());
+        let result = translation.resolve("xyz", 0..8, 0, &CharacterWriter::default());
 
         assert_eq!(result.input(), "xyz");
         // like liblouis's swapReplace, a character the swap class lacks is dropped
@@ -815,7 +810,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("café🚀🚀", 0..6, 0, &CharacterDefinition::default());
+        let result = translation.resolve("café🚀🚀", 0..6, 0, &CharacterWriter::default());
 
         assert_eq!(result.input(), "café🚀🚀");
         assert_eq!(result.length(), 6);
