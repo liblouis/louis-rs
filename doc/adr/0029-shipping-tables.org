@@ -376,6 +376,20 @@ provider, so they stay in ~louis::metadata~ and not on the trait. A list
 of all tables is not on the trait either: a plain function cannot
 give one, and a provider that downloads tables does not know them all.
 
+What ~find~ returns is a name that the provider belonging to the index can
+look up. Today it is the absolute path of a file, which a search path
+accepts as a name. A bundled table has no path, so with the provider
+~find~ returns plain names instead, ~Vec<&str>~, such as ~de-g2.ctb~, the
+same for a search path and for ~louis-tables~ and what ~get~ takes. This
+changes its signature, which the next 0.x minor allows. Two things follow:
+
+- Where two directories of a search path hold a table of the same name,
+  the index lists only the first, the one a lookup finds. Today it lists
+  both.
+- An index and a provider belong together: a name found on one search
+  path means nothing, or another table, on a different one. An
+  application that wants the file joins the name to its directory.
+
 The index is built from each table's ~#+key: value~ lines. For a search
 path, ~louis::metadata~ reads them from the files, as now. For the
 bundled set, the build script of ~louis-tables~ reads them once, and
@@ -386,7 +400,7 @@ bundled set, the build script of ~louis-tables~ reads them once, and
   pub fn metadata() -> &'static [(&'static str, &'static [(&'static str, &'static str)])];
   // louis-rs
   let index = metadata::Index::from_metadata(louis_tables::metadata());
-  let table = index.find(&"language:de contraction:full".parse()?);
+  let tables = index.find(&"language:de contraction:full".parse()?); // best match first
 #+end_src
 
 The shape is plain Rust again, so neither crate depends on the other.
@@ -394,10 +408,13 @@ The pairs are a slice and not a map: a table may repeat a key, as the
 Norwegian tables do with ~language~ (30 repeats in all), and a slice can
 be compiled in as it is. They come to about 20 KB, from 197 of the
 tables. Nothing is decompressed to build the index, and a table picker
-such as Paperback's lists the tables without unpacking any. The rule
-for reading ~#+key: value~ then exists twice, in ~louis::metadata~ and
-in the build script; a test of ~louis-tables~ compares the two on the
-bundled files. liblouis's ~lou_indexTables~ and liblouis-java's
+such as Paperback's lists the tables without unpacking any. The pairs
+are those in a table's header, as written. What they mean, such as
+~locale~ standing for ~language~ and ~region~, is left to
+~from_metadata~ ([[file:0035-metadata-matching.org][ADR-0035]]), so a change there needs no table release.
+Only the rule for reading the ~#+key: value~ lines of a header then
+exists twice, in ~louis::metadata~ and in the build script; a test of
+~louis-tables~ compares the two on the bundled files. liblouis's ~lou_indexTables~ and liblouis-java's
 ~list()~ feed their indexes from a list of files instead.
 
 *** Picking tables at build time
