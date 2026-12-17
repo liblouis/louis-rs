@@ -925,7 +925,7 @@ mod tests {
     use crate::translator::{
         TranslationStage,
         effect::Effect,
-        translation::{TranslationTarget, UnresolvedTranslation},
+        translation::{PositionMapping, TranslationTarget, UnresolvedTranslation},
     };
 
     use super::*;
@@ -1349,6 +1349,7 @@ mod tests {
                 .with_offset(0)
                 .with_length(0) // nothing is consumed
                 .with_weight(9)
+                .with_mappings(PositionMapping::run(0, 0, 3))
         );
         assert_eq!(
             re.find("fooxarfoo", &env).unwrap(),
@@ -1356,6 +1357,7 @@ mod tests {
                 .with_offset(0)
                 .with_length(0) // nothing is consumed
                 .with_weight(9)
+                .with_mappings(PositionMapping::run(0, 0, 3))
         );
         assert_eq!(
             re.find("foobarfoobar", &env).unwrap(),
@@ -1363,6 +1365,7 @@ mod tests {
                 .with_offset(0)
                 .with_length(0) // nothing is consumed
                 .with_weight(9)
+                .with_mappings(PositionMapping::run(0, 0, 3))
         );
         assert_eq!(re.find("aaaaaa", &env), None);
         assert_eq!(re.find("bbb", &env), None);

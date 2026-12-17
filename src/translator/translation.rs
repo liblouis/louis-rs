@@ -1,4 +1,4 @@
-use std::{cmp::Reverse, sync::Arc};
+use std::{cmp::Reverse, ops::Range, sync::Arc};
 
 use crate::{
     Direction,
@@ -56,7 +56,8 @@ pub enum TranslationTarget {
     /// Translate to the result of a capture but also apply the mapping defined in the [`Swapper`]
     Swap(Swapper),
     /// Translate the captured characters one by one by their character definitions, without
-    /// any other rule or indicator
+    /// any other rule or indicator: forward a character to its cells, backward a cell to its
+    /// character. Given no definitions, as in a pass, copy them as they are.
     TranslateCapture,
 }
 
@@ -73,25 +74,100 @@ impl std::fmt::Display for TranslationTarget {
 }
 
 impl TranslationTarget {
-    pub fn resolve(self, captured: &str, fallback_definitions: &CharacterDefinition) -> Self {
+    /// What this target writes for the `captured` text, and where each captured character
+    /// lands in it
+    pub fn resolve(
+        &self,
+        captured: &str,
+        fallback_definitions: &CharacterDefinition,
+    ) -> (String, Vec<PositionMapping>) {
         match self {
-            TranslationTarget::Literal(_) => self,
-            TranslationTarget::Capture => TranslationTarget::Literal(captured.to_string()),
-            TranslationTarget::Swap(swapper) => TranslationTarget::Literal(swapper.swap(captured)),
+            TranslationTarget::Literal(s) => (s.clone(), Vec::new()),
+            TranslationTarget::Capture => copy_with_mappings(captured, |c| c.to_string()),
+            // like liblouis's swapReplace, a character the swap class lacks is dropped
+            TranslationTarget::Swap(swapper) => copy_with_mappings(captured, |c| {
+                swapper.swap(c).unwrap_or_default().to_string()
+            }),
             // FIXME: a character without a definition stays as it is, where liblouis's
             // putCharacter uses the `undefined` rule or the `\x…/` escape
-            TranslationTarget::TranslateCapture => TranslationTarget::Literal(
-                captured
-                    .chars()
-                    .map(|c| {
+            TranslationTarget::TranslateCapture => copy_with_mappings(captured, |c| {
+                fallback_definitions
+                    .get(&c)
+                    .cloned()
+                    .or_else(|| {
                         fallback_definitions
-                            .get(&c)
-                            .cloned()
-                            .unwrap_or_else(|| c.to_string())
+                            .character(&c.to_string())
+                            .map(String::from)
                     })
-                    .collect(),
-            ),
+                    .unwrap_or_else(|| c.to_string())
+            }),
         }
+    }
+}
+
+/// `text` written character by character with `write`, and where each character lands
+/// in it. A character `write` drops lands nowhere.
+fn copy_with_mappings(
+    text: &str,
+    write: impl Fn(char) -> String,
+) -> (String, Vec<PositionMapping>) {
+    let mut output = String::new();
+    let mut mappings = Vec::new();
+    let mut len = 0;
+    for (input, c) in text.chars().enumerate() {
+        let copy = write(c);
+        let n = copy.chars().count();
+        if n > 0 {
+            mappings.push(PositionMapping {
+                input,
+                output: len..len + n,
+            });
+        }
+        output.push_str(&copy);
+        len += n;
+    }
+    (output, mappings)
+}
+
+/// Where one character of a translation's input comes out: input character `input`
+/// became the output characters `output`. A translation lists these only for the
+/// characters whose output is known exactly, the ones a rule's `*` copies and the text a
+/// `context` or pass rule copies from before its `[`. Every other position maps to the
+/// start of the translation.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct PositionMapping {
+    input: usize,
+    output: Range<usize>,
+}
+
+impl PositionMapping {
+    /// The input character
+    pub fn input(&self) -> usize {
+        self.input
+    }
+
+    /// The output characters the input character became
+    pub fn output(&self) -> Range<usize> {
+        self.output.clone()
+    }
+
+    /// This mapping moved by `input` characters of input and `output` of output
+    pub fn shifted(&self, input: usize, output: usize) -> Self {
+        PositionMapping {
+            input: self.input + input,
+            output: self.output.start + output..self.output.end + output,
+        }
+    }
+
+    #[cfg(test)]
+    /// `n` characters mapped one to one, from input `input` on to output `output` on
+    pub fn run(input: usize, output: usize, n: usize) -> Vec<PositionMapping> {
+        (0..n)
+            .map(|i| PositionMapping {
+                input: input + i,
+                output: output + i..output + i + 1,
+            })
+            .collect()
     }
 }
 
@@ -150,16 +226,18 @@ impl Resolve for UnresolvedTranslation {
         weight: usize,
         fallback_definitions: &CharacterDefinition,
     ) -> ResolvedTranslation {
-        let resolved: String = self
-            .output
-            .iter()
-            .cloned()
-            .map(|t| t.resolve(captured, fallback_definitions))
-            .map(|t| t.to_string())
-            .collect();
+        let mut output = String::new();
+        let mut mappings = Vec::new();
+        for target in &self.output {
+            let (written, written_mappings) = target.resolve(captured, fallback_definitions);
+            let len = output.chars().count();
+            mappings.extend(written_mappings.iter().map(|m| m.shifted(0, len)));
+            output.push_str(&written);
+        }
         ResolvedTranslation {
             input: captured.to_string(),
-            output: resolved,
+            output,
+            mappings,
             length: consumed.len(),
             weight,
             offset: consumed.start,
@@ -346,6 +424,10 @@ pub struct ResolvedTranslation {
     /// The translation of `input`, typically Unicode braille. In the case of back-translation the
     /// `input` contains Unicode braille and the output plain text.
     output: String,
+    /// Where the characters of `input` come out in `output`, see [`PositionMapping`].
+    /// Empty for a translation that copies nothing, and for one whose input or output was
+    /// changed after it was made.
+    mappings: Vec<PositionMapping>,
     /// Number of matched chars in `input`
     length: usize,
     /// Weight of a translation. Typically this is the length of the input, but often it includes
@@ -354,8 +436,8 @@ pub struct ResolvedTranslation {
     /// expressions.
     weight: usize,
     /// For a `context` or pass rule, the number of characters before its `[`: where the VM's
-    /// consumed span starts, and then how many leading characters the candidate copies (see
-    /// `context_pattern::split_copied`). Zero for everything else.
+    /// consumed span starts, and then how many leading characters the candidate copies.
+    /// Zero for everything else.
     offset: usize,
     /// The stage in which this translation is applied
     stage: TranslationStage,
@@ -409,6 +491,7 @@ impl ResolvedTranslation {
         Self {
             input: input.to_string(),
             output: output.to_string(),
+            mappings: Vec::new(),
             length: input.chars().count(),
             weight,
             offset: 0,
@@ -524,6 +607,7 @@ impl ResolvedTranslation {
     pub fn with_input(self, input: &str) -> Self {
         Self {
             input: input.to_string(),
+            mappings: Vec::new(),
             length: input.chars().count(),
             ..self
         }
@@ -543,6 +627,7 @@ impl ResolvedTranslation {
     pub fn with_output(self, output: &str) -> Self {
         Self {
             output: output.to_string(),
+            mappings: Vec::new(),
             ..self
         }
     }
@@ -550,6 +635,15 @@ impl ResolvedTranslation {
     /// Set the `offset` of a translation.
     pub fn with_offset(self, offset: usize) -> Self {
         Self { offset, ..self }
+    }
+
+    /// See [`PositionMapping`]
+    pub(crate) fn mappings(&self) -> &[PositionMapping] {
+        &self.mappings
+    }
+
+    pub(crate) fn with_mappings(self, mappings: Vec<PositionMapping>) -> Self {
+        Self { mappings, ..self }
     }
 }
 
@@ -626,39 +720,20 @@ mod tests {
     }
 
     #[test]
-    fn resolve_literal() {
-        assert_eq!(
-            TranslationTarget::Literal("foo".to_string())
-                .resolve("bar", &CharacterDefinition::default()),
-            TranslationTarget::Literal("foo".to_string())
-        );
-    }
-
-    #[test]
-    fn resolve_capture() {
-        let resolved =
-            TranslationTarget::Capture.resolve("CAPTURED", &CharacterDefinition::default());
-        assert_eq!(resolved, TranslationTarget::Literal("CAPTURED".to_string()));
-    }
-
-    #[test]
-    fn resolve_swap() {
-        let swapper = Swapper::new(&[('a', "A"), ('b', "B"), ('c', "C")]);
-
-        let resolved =
-            TranslationTarget::Swap(swapper).resolve("abc", &CharacterDefinition::default());
-        assert_eq!(resolved, TranslationTarget::Literal("ABC".to_string()));
-    }
-
-    #[test]
     fn resolve_translate_capture() {
         let mut definitions = CharacterDefinition::new();
         definitions.insert('a', "⠁");
         definitions.insert('b', "⠃");
 
-        let resolved = TranslationTarget::TranslateCapture.resolve("abc", &definitions);
+        let translation = UnresolvedTranslation::new(
+            &[TranslationTarget::TranslateCapture],
+            TranslationStage::Main,
+            &[],
+            None,
+        );
+        let result = translation.resolve("abc", 0..3, 0, &definitions);
         // `c` has no definition and stays as it is
-        assert_eq!(resolved, TranslationTarget::Literal("⠁⠃c".to_string()));
+        assert_eq!(result.output(), "⠁⠃c");
     }
 
     #[test]

@@ -4,12 +4,12 @@ use std::iter::repeat_n;
 
 use crate::{
     parser::{Direction, Position, Rule},
-    translator::ResolvedTranslation,
+    translator::{ResolvedTranslation, translation::PositionMapping},
 };
 
 /// A translation as the position algorithms see it
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TranslationLengths {
+struct TranslationLengths<'a> {
     /// The length of the text the translation consumes
     input: usize,
     /// The length of what the translation writes
@@ -17,27 +17,81 @@ struct TranslationLengths {
     /// Whether the translation is an indicator that closes the text before it, such as `endemph`,
     /// whose cells belong to the last character it closes rather than to the next one
     closes: bool,
+    /// Where the translation's input characters come out, see [`PositionMapping`]
+    mappings: &'a [PositionMapping],
+    /// The direction of the translation: backward `input` and `output` are exchanged, but
+    /// the mappings are not
+    direction: Direction,
+    /// Where the replacement of a `context` or pass rule starts, after the text it copies
+    /// from before its `[`: output chars no mapping covers come from this input char
+    replacement_start: usize,
+}
+
+impl TranslationLengths<'_> {
+    /// The input char that output char `k` comes from: the one a mapping gives, any other
+    /// the one the replacement starts at. Backward the mappings run from cells to text, so
+    /// the lookup goes the other way.
+    fn source(&self, k: usize) -> usize {
+        match self.direction {
+            Direction::Forward => self
+                .mappings
+                .iter()
+                .find(|m| m.output().contains(&k))
+                .map(|m| m.input()),
+            Direction::Backward => self
+                .mappings
+                .iter()
+                .find(|m| m.input() == k)
+                .map(|m| m.output().start),
+        }
+        .unwrap_or(self.replacement_start)
+    }
+
+    /// The first output char that comes from input char `i`, if any
+    fn first_output_of(&self, i: usize) -> Option<usize> {
+        (0..self.output).find(|&k| self.source(k) == i)
+    }
 }
 
 /// The lengths of every translation of one stage -- all the position algorithms need.
 fn stage_lengths(
     translations: &[ResolvedTranslation],
     direction: Direction,
-) -> Vec<TranslationLengths> {
+) -> Vec<TranslationLengths<'_>> {
     translations
         .iter()
         .map(|translation| {
             let (input, output) = (translation.length(), translation.output().chars().count());
+            let mappings = translation.mappings();
+            // the replacement starts after the text copied from before the `[`, on either side
+            let copied = translation.offset();
+            let (start_input, start_output) = if mappings.is_empty() {
+                (0, 0)
+            } else {
+                let output = mappings
+                    .iter()
+                    .filter(|m| m.input() < copied)
+                    .map(|m| m.output().end)
+                    .max()
+                    .unwrap_or(0);
+                (copied, output)
+            };
             match direction {
                 Direction::Forward => TranslationLengths {
                     input,
                     output,
                     closes: closes(translation.rule()),
+                    mappings,
+                    direction,
+                    replacement_start: start_input,
                 },
                 Direction::Backward => TranslationLengths {
                     input: output,
                     output: input,
                     closes: false,
+                    mappings,
+                    direction,
+                    replacement_start: start_output,
                 },
             }
         })
@@ -75,9 +129,10 @@ fn closes(rule: Option<&Rule>) -> bool {
 fn compute_output_positions(translations: &[TranslationLengths]) -> Vec<usize> {
     let mut output_positions: Vec<usize> = Vec::new();
     let mut output_offset: usize = 0;
-    // An inserted, indicator-only unit (empty input) has no input char of its own to record a
-    // position for. liblouis attributes its output to the next real input char instead of
-    // skipping past it, so remember where such a run started until that char shows up.
+    // Inserted output, an indicator with no input or the text a rule writes for an empty
+    // replacement, has no input char of its own to record a position for. It goes with the
+    // next real input char instead, so remember where such a run started until that char
+    // shows up.
     let mut pending_insertion_start: Option<usize> = None;
 
     for translation in translations {
@@ -97,10 +152,25 @@ fn compute_output_positions(translations: &[TranslationLengths]) -> Vec<usize> {
                 .unwrap_or_else(|| output_positions.last().copied().unwrap_or(0));
             output_positions.extend(repeat_n(position, translation.input));
         } else {
-            // every char a rule consumes points at where its output starts, as liblouis
-            // fills `outputPos`: "above" as ⠁⠃⠧ is 5 times the ⠁
-            let first = pending_insertion_start.take().unwrap_or(output_offset);
-            output_positions.extend(repeat_n(first, translation.input));
+            // every char a rule consumes points at the first output that comes from it, and a
+            // char none comes from where the char before it does: "above" as ⠁⠃⠧ is 5 times
+            // the ⠁
+            let mut last = output_offset;
+            for i in 0..translation.input {
+                let position = match (i, pending_insertion_start.take()) {
+                    (0, Some(start)) => start,
+                    _ => translation
+                        .first_output_of(i)
+                        .map_or(last, |k| output_offset + k),
+                };
+                output_positions.push(position);
+                last = position;
+            }
+            // output that comes from past the input, text a rule writes in place of an empty
+            // replacement, goes with the next character
+            if let Some(k) = translation.first_output_of(translation.input) {
+                pending_insertion_start = Some(output_offset + k);
+            }
         }
         output_offset += translation.output;
     }
@@ -112,14 +182,15 @@ fn compute_input_positions(translations: &[TranslationLengths]) -> Vec<usize> {
     let mut input_offset: usize = 0;
 
     for translation in translations {
-        // every cell of a rule points at where the rule starts, liblouis's `posMapping`, and
-        // a closing indicator's at the last character it closes
-        let position = if translation.closes {
-            input_offset.saturating_sub(1)
-        } else {
-            input_offset
-        };
-        input_positions.extend(repeat_n(position, translation.output));
+        // every cell of a rule points at the character it comes from, liblouis's
+        // `posMapping`, and a closing indicator's at the last character it closes
+        input_positions.extend((0..translation.output).map(|i| {
+            if translation.closes {
+                input_offset.saturating_sub(1)
+            } else {
+                input_offset + translation.source(i)
+            }
+        }));
         input_offset += translation.input;
     }
     input_positions
@@ -236,11 +307,14 @@ mod tests {
     }
 
     /// The lengths the position algorithms actually consume.
-    fn align(input: &str, output: &str) -> TranslationLengths {
+    fn align(input: &str, output: &str) -> TranslationLengths<'static> {
         TranslationLengths {
             input: input.chars().count(),
             output: output.chars().count(),
             closes: false,
+            mappings: &[],
+            direction: Direction::Forward,
+            replacement_start: 0,
         }
     }
 
@@ -515,6 +589,29 @@ mod tests {
             ])],
         );
         assert_eq!(map.output_positions(), [0, 1, 1, 1, 3]);
+    }
+
+    #[test]
+    fn map_copies_to_where_they_land() {
+        // `"<"*">"` on "abc": each copied char maps to its copy, and "<" and ">" to the start
+        let copy = translation("abc", "<abc>").with_mappings(PositionMapping::run(0, 1, 3));
+        let map = forward_map(3, &[vec![copy]]);
+        assert_eq!(map.output_positions(), [0, 2, 3]);
+        assert_eq!(map.input_positions(), [0, 0, 1, 2, 0]);
+    }
+
+    #[test]
+    fn map_text_written_before_a_copy() {
+        // forward `"."*` on "f": the "f" maps to the "." written before its copy
+        let copy = translation("f", ".f").with_mappings(PositionMapping::run(0, 1, 1));
+        let map = forward_map(1, &[vec![copy]]);
+        assert_eq!(map.output_positions(), [0]);
+        assert_eq!(map.input_positions(), [0, 0]);
+        // backward `"f"*` on ⠕: the cell maps to its copy, the "f" before it to the cell
+        let copy = translation("⠕", "fo").with_mappings(PositionMapping::run(0, 1, 1));
+        let map = backward_map(1, &[vec![copy]]);
+        assert_eq!(map.output_positions(), [1]);
+        assert_eq!(map.input_positions(), [0, 0]);
     }
 
     #[test]

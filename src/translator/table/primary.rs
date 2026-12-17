@@ -16,7 +16,7 @@ use crate::{
         CharacterDefinition, ClassConstraints, CompileError, ResolvedTranslation, Rule,
         TranslationMode, TranslationOptions, TranslationStage,
         beg_word::BegWordScanner,
-        context_pattern::{ContextPatterns, ContextPatternsBuilder, split_copied},
+        context_pattern::{ContextPatterns, ContextPatternsBuilder},
         effect::Environment,
         end_word::EndWordScanner,
         indication::{
@@ -2539,9 +2539,8 @@ impl PrimaryTable {
                     chars.nth(t.length() - 1);
                     char_pos += t.length();
                 }
-                // there is a matching translation rule, a context rule's copied text a step of
-                // its own per character
-                translations.extend(split_copied(t.clone(), &self.fallback_definitions));
+                // there is a matching translation rule
+                translations.push(t.clone());
 
                 // update the environment if needed
                 if !t.effects().is_empty() {

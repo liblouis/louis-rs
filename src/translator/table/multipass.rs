@@ -1,6 +1,6 @@
 use crate::collections::HashSet;
 
-use crate::translator::context_pattern::{ContextPatterns, ContextPatternsBuilder, split_copied};
+use crate::translator::context_pattern::{ContextPatterns, ContextPatternsBuilder};
 use crate::translator::effect::Environment;
 use crate::translator::table::TableContext;
 use crate::translator::translation::{TranslationSubset, TranslationTarget};
@@ -127,7 +127,7 @@ impl MultipassTable {
                     chars.nth(t.length() - 1);
                 }
                 // there is a matching translation rule
-                translations.extend(split_copied(t.clone(), &CharacterDefinition::default()));
+                translations.push(t.clone());
 
                 // update the environment if needed
                 if !t.effects().is_empty() {

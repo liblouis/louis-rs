@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased] - ReleaseDate
 
 ### Fixed
+- Positions: a character a `context` or pass rule copies maps to its
+  copy (#114).
 - A `match` pattern accepts `%m`, the characters of the `math` opcode,
   as liblouis does. A table using it no longer fails to load (#118).
 

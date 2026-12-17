@@ -17,13 +17,10 @@ impl Swapper {
         ))
     }
 
-    /// Swap the characters in the `input` according to the mapping defined in this Swapper.
-    /// A character the mapping doesn't cover is dropped, as liblouis's `swapReplace` does.
-    pub fn swap(&self, input: &str) -> String {
-        input
-            .chars()
-            .filter_map(|c| self.0.get(&c).map(String::as_str))
-            .collect()
+    /// What `c` is swapped to, `None` if the mapping doesn't cover it: liblouis's
+    /// `swapReplace` then drops it
+    pub fn swap(&self, c: char) -> Option<&str> {
+        self.0.get(&c).map(String::as_str)
     }
 }
 
@@ -57,22 +54,23 @@ mod tests {
     fn swapper_swap() {
         let swapper = Swapper::new(&[('a', "⠁"), ('b', "⠉"), ('c', "⠙⠇")]);
 
-        assert_eq!(swapper.swap("abc"), "⠁⠉⠙⠇");
-        assert_eq!(swapper.swap("xyz"), ""); // unmapped chars are dropped
-        assert_eq!(swapper.swap("axb"), "⠁⠉");
+        assert_eq!(swapper.swap('a'), Some("⠁"));
+        assert_eq!(swapper.swap('c'), Some("⠙⠇"));
+        assert_eq!(swapper.swap('x'), None);
     }
 
     #[test]
     fn swapper_empty() {
         let swapper = Swapper::default();
-        assert_eq!(swapper.swap("hello"), "");
+        assert_eq!(swapper.swap('h'), None);
     }
 
     #[test]
     fn swapper_unicode() {
         let swapper = Swapper::new(&[('α', "alpha"), ('🚀', "rocket")]);
 
-        assert_eq!(swapper.swap("α🚀"), "alpharocket");
+        assert_eq!(swapper.swap('α'), Some("alpha"));
+        assert_eq!(swapper.swap('🚀'), Some("rocket"));
     }
 
     #[test]

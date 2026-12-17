@@ -349,9 +349,9 @@ impl ContextPatterns {
     /// uses in a forward `context` rule.
     ///
     /// A rule matches at the cursor and consumes the text before its `[` too, which comes
-    /// out by `fallback_definitions`, as in liblouis's `copyCharacters`: a forward `context`
-    /// rule puts each character's definition, a pass rule, given none, copies them. The
-    /// candidate's `offset` is the number of those characters, see [`split_copied`].
+    /// out as a [`TranslationTarget::TranslateCapture`] by `fallback_definitions`. The
+    /// candidate's `offset` is the number of those characters, and each of them maps to its
+    /// own output, see [`PositionMapping`](crate::translator::translation::PositionMapping).
     pub fn find(
         &self,
         input: &str,
@@ -380,75 +380,26 @@ impl ContextPatterns {
                 }
             })
             .map(|t| {
-                let before: String = input.chars().take(t.offset()).collect();
-                if before.is_empty() {
+                let offset = t.offset();
+                if offset == 0 {
                     return t;
                 }
-                let copied: String = before
-                    .chars()
-                    .map(|c| copied_output(c, fallback_definitions))
-                    .collect();
-                let output = copied + t.output();
+                let before: String = input.chars().take(offset).collect();
+                let (mut output, mut mappings) =
+                    TranslationTarget::TranslateCapture.resolve(&before, fallback_definitions);
+                let len = output.chars().count();
+                mappings.extend(t.mappings().iter().map(|m| m.shifted(offset, len)));
+                output.push_str(t.output());
                 let input = before + t.input();
                 // the length is what the rule consumes, which can be more than its input
-                let (offset, length) = (t.offset(), t.offset() + t.length());
+                let length = offset + t.length();
                 t.with_input(&input)
                     .with_output(&output)
                     .with_length(length)
-                    .with_offset(offset)
+                    .with_mappings(mappings)
             })
             .collect()
     }
-}
-
-/// What a character copied from before a rule's `[` comes out as: forward, its cells;
-/// backward, where the input is cells, the character of the cell. A pass rule, given no
-/// definitions, copies it as it is.
-fn copied_output(c: char, definitions: &CharacterDefinition) -> String {
-    definitions
-        .get(&c)
-        .cloned()
-        .or_else(|| definitions.character(&c.to_string()).map(String::from))
-        .unwrap_or_else(|| c.to_string())
-}
-
-/// The steps a candidate from [`ContextPatterns::find`] stands for: one per character
-/// copied from before its `[`, then the replacement, so that positions map each character
-/// to its own output.
-pub fn split_copied(
-    t: ResolvedTranslation,
-    definitions: &CharacterDefinition,
-) -> Vec<ResolvedTranslation> {
-    let copied = t.offset();
-    if copied == 0 {
-        return vec![t];
-    }
-    let input = t.input();
-    let length = t.length() - copied;
-    let mut steps: Vec<ResolvedTranslation> = input
-        .chars()
-        .take(copied)
-        .map(|c| {
-            ResolvedTranslation::new(
-                &c.to_string(),
-                &copied_output(c, definitions),
-                1,
-                t.stage(),
-                None,
-            )
-            .with_origin_of(&t)
-        })
-        .collect();
-    let copied_len: usize = steps.iter().map(|s| s.output().chars().count()).sum();
-    let output: String = t.output().chars().skip(copied_len).collect();
-    let rest: String = input.chars().skip(copied).collect();
-    steps.push(
-        t.with_input(&rest)
-            .with_output(&output)
-            .with_length(length)
-            .with_offset(0),
-    );
-    steps
 }
 
 #[cfg(test)]
@@ -457,6 +408,7 @@ mod tests {
     use crate::parser::RuleParser;
     use crate::parser::multipass::action;
     use crate::parser::multipass::test;
+    use crate::translator::translation::PositionMapping;
 
     fn context(class: CharacterClass, chars: &[char]) -> CharacterClasses {
         let mut ctx = CharacterClasses::default();
@@ -897,7 +849,8 @@ mod tests {
             )
             .unwrap();
         let translation =
-            ResolvedTranslation::new("abc", "<abc>", 3, TranslationStage::Main, origin.clone());
+            ResolvedTranslation::new("abc", "<abc>", 3, TranslationStage::Main, origin.clone())
+                .with_mappings(PositionMapping::run(0, 1, 3));
         let patterns = builder.build();
         assert_eq!(
             patterns.find("abc", "", &env, true, &CharacterDefinition::default()),
@@ -1229,7 +1182,8 @@ mod tests {
             )
             .unwrap();
         let translation =
-            ResolvedTranslation::new("-", "-", 1, TranslationStage::Main, origin.clone());
+            ResolvedTranslation::new("-", "-", 1, TranslationStage::Main, origin.clone())
+                .with_mappings(PositionMapping::run(0, 0, 1));
         let patterns = builder.build();
         assert_eq!(
             patterns.find("-", "", &env, true, &CharacterDefinition::default()),
@@ -1274,7 +1228,8 @@ mod tests {
         let translation =
             // `*@136` copies the bracket and advances to `endMatch`, so all three cells go
             ResolvedTranslation::new("⠐", "⠐⠥", 3, TranslationStage::Post1, origin.clone())
-	    .with_length(3);
+                .with_length(3)
+                .with_mappings(PositionMapping::run(0, 0, 1));
         let patterns = builder.build();
         assert_eq!(
             patterns.find("⠕⠐⠽", "", &env, true, &CharacterDefinition::default()),
@@ -1314,7 +1269,8 @@ mod tests {
         let translation =
             // `"<"*">"` copies the bracket and advances to `endMatch`, eating both `$p3`s
             ResolvedTranslation::new("abc", "<abc>", 9, TranslationStage::Main, origin.clone())
-                .with_length(9);
+                .with_length(9)
+                .with_mappings(PositionMapping::run(0, 1, 3));
         let patterns = builder.build();
         assert_eq!(
             patterns.find("{{{abc}}}", "", &env, true, &CharacterDefinition::default()),
@@ -1359,7 +1315,8 @@ mod tests {
             TranslationStage::Main,
             origin.clone(),
         )
-        .with_offset(3);
+        .with_offset(3)
+        .with_mappings([PositionMapping::run(0, 0, 3), PositionMapping::run(3, 4, 3)].concat());
         let patterns = builder.build();
         assert_eq!(
             patterns.find("{{{abc}}}", "", &env, true, &CharacterDefinition::default()),
