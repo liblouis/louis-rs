@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased] - ReleaseDate
 
 ### Fixed
+- Whether a digit gets the number sign depends on the rules chosen
+  before it, not only on the text (#112, #123).
 - A position takes at most one rule that consumes nothing, the
   best-ranked one, in the main stage and in passes alike (#107).
 - Back-translation: a `context` rule's `*` writes the characters of the

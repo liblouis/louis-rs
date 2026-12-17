@@ -58,7 +58,7 @@ has three phases.
 two kinds of precomputation run over the whole input:
 
 - **Indicators** (`indication/`) decide which indication *cells* go where: capital signs,
-  number signs, emphasis, computer braille, mode and letter signs. The result,
+  emphasis, computer braille, mode and letter signs. The result,
   `PrecomputedIndications`, is a list of translations per position (ADR-0005, ADR-0006).
 - **Constrainers** (`position_constraints.rs`) decide which *rules* may apply where: a set of
   `Constraint` flags per position, such as "inside a number, no contractions"
@@ -100,10 +100,10 @@ reaches into it or joins onto it (`SpaceBeforeCursorWord`).
    the `undefined` rule or an escape spelling out the character's code.
 
 **After the loop**, the **rewriters** (`indication.rs`, `Rewriters`) rewrite the chosen
-translations where the result depends on which rule was chosen: the `nocontractsign` and
-letter sign in front of a `contraction` applied, the letter sign taken back off in front
-of an `endnum` and the spaces between two `largesign`s (forward), and the capitals
-(backward).
+translations where the result depends on which rule was chosen: the number signs, the
+`nocontractsign` and letter sign in front of a `contraction` applied, the letter sign
+taken back off in front of an `endnum` and the spaces between two `largesign`s (forward),
+and the capitals (backward).
 
 ### The multipass stages
 
@@ -184,13 +184,15 @@ what the table says about numbers, and the loop asks it with the history
 
 **Rewriter.** Rewrites the chosen translations after the loop, where the result depends on
 the rule chosen rather than on the text. It may insert translations or change them:
-`ContractionSigns` puts a chosen contraction's signs in front of it, `EndnumLetterSign`
-takes the letter sign off in front of an `endnum` and `LargeSigns` drops the spaces between
-two large signs (forward), `BackwardIndicators` reads cells that are both an emphasis
-indicator and a character as the one that means something where they stand (ADR-0034) and
-`BackwardCaps` uppercases after a chosen `capsletter` or `begcapsword` and in a capitals
-passage (backward). A table holds them as `Rewriters`,
-applied in turn.
+`NumberSigns` puts the number sign where the rules chosen start a number, as a character a
+rule takes along neither starts nor ends one, and only a chosen `midnum` or `decpoint`
+keeps one going (ADR-0032), `ContractionSigns` puts a chosen contraction's signs in front
+of it, `EndnumLetterSign` takes the letter sign off in front of an `endnum` and
+`LargeSigns` drops the spaces between two large signs (forward), `BackwardIndicators`
+reads cells that are both an emphasis indicator and a character as the one that means
+something where they stand (ADR-0034) and `BackwardCaps` uppercases after a chosen
+`capsletter` or `begcapsword` and in a capitals passage (backward). A table holds them as
+`Rewriters`, applied in turn.
 
 **`Rank`, `Precedence`.** How the loop picks between candidates at the same position: a
 key compared field by field. Roughly: a forward `context` rule with no leading literal

@@ -58,24 +58,39 @@ flag:
 - The ~no_contract~ bit in the user-supplied ~typebuf~ (typeforms) also
   sets ~dontContract~ directly (~lou_translateString.c:3684~).
 
-Crucially, both the indication emission (numsign) and the
-contraction-suppression (~dontContract~) are computed from the *same
-source*: character class membership of the input characters (~CTC_Digit~,
-~CTC_LitDigit~, ~CTC_NumericMode~, ~CTC_NumericNoContract~). Neither
-depends on what braille has already been output. The two effects happen
-together as consequences of the same input-character analysis, not as a
-causal chain where emitting the indicator changes subsequent rule
-selection.
+Emitting an indicator never changes which rule is selected next: the
+indicators depend on the input, not on the braille already output. But
+the reverse does not hold for the number signs. They depend on the
+rules already chosen ([[file:0032-number-mode.org][ADR-0032]]):
 
-Therefore both the indication events and the ~dontContract~ spans are
-*pre-computable* from the input text and the character class
-definitions.
+- ~checkNumericMode()~ runs only at the positions where a rule starts.
+  A character a rule takes along with the one it starts at neither
+  starts nor ends a number.
+- Without numeric mode characters, ~insertNumberSign()~ puts the number
+  sign before a digit unless a digit comes before it or the previous
+  rule was a ~midnum~ (or a ~decpoint~ after a digit), see below.
 
-*** The ~prevTransOpcode~ / ~exactdots~ edge case
+So the capitals, letter sign, emphasis, mode and computer braille
+indications are pre-computable from the input text and the character
+class definitions; the number signs are not. They are put in after the
+loop instead, by a rewriter that reads the translations chosen.
+
+~dontContract~ comes from the same ~checkNumericMode()~, so strictly
+it depends on where rules start too. louis-rs takes it from the text
+(~Constraint::DontContract~, from the numeric constrainer); no test
+shows a difference so far.
+
+*** ~prevTransOpcode~
+
+liblouis keeps the opcode of the previous rule, ~prevTransOpcode~, and
+two things read it. ~insertNumberSign()~ reads it for ~midnum~: a
+digit after a chosen ~midnum~ continues the number. That is a genuine
+dependency on the rule chosen, and the reason the number signs are put
+in after the loop.
 
 ~for_selectRule()~ also checks ~prevTransOpcode != CTO_ExactDots~ before
-accepting ~CTO_MidNum~ and ~CTO_EndNum~ rules. This looks like a genuine
-translation-decision dependency. However:
+accepting ~CTO_MidNum~ and ~CTO_EndNum~ rules, and ~insertNumberSign()~
+writes the number sign after any ~exactdots~. However:
 
 - ~exactdots~ is an opcode intended exclusively for
   [[https://github.com/liblouis/liblouisutdml][liblouisutdml]] semantic-action files, which inject raw dot patterns
@@ -85,8 +100,8 @@ translation-decision dependency. However:
 - Louis-rs operates on plain text input with table-driven translation;
   there is no mechanism to inject raw dot patterns mid-stream.
 
-The ~prevTransOpcode == CTO_ExactDots~ guard is therefore outside the
-scope of louis-rs and can be disregarded for this decision.
+The ~CTO_ExactDots~ checks are therefore outside the scope of louis-rs
+and can be disregarded.
 
 ** Decision Drivers
 
@@ -114,28 +129,25 @@ scope of louis-rs and can be disregarded for this decision.
 
 ** Decision Outcome
 
-Chosen option: *Pre-computed events array* (option 2).
+Chosen option: *Pre-computed events array* (option 2), for every
+indicator but the number signs.
 
-The preprocessing pass runs each indicator state machine and the
-typeform array once over the input string, recording at each character
-position a bitflag word that encodes:
-
-- Which indication events fire at this position (emit numsign, emit
-  capsletter, emit lettersign, emit emphasis start/end, …)
-- Whether contraction is suppressed at this position (~dontContract~
-  equivalent, derived from numeric mode and the ~no_contract~ typeform
-  bit)
+The preprocessing pass runs each indicator once over the input string
+and the emphasis spans the caller gave (the typeform), recording at
+each character position the indication translations that go there:
+capitals, letter sign, emphasis, modes and computer braille. Whether
+contraction is suppressed at a position (~dontContract~) is
+precomputed alongside, as a constraint.
 
 The translation loop replaces ~indicators.next(chars.as_str(), prev)~
-with a single array lookup. The indicators no longer need to be cloned;
-the array is immutable and cheaply shareable.
+with a lookup: ~Indicators::precompute()~ returns
+~PrecomputedIndications~, and the loop asks it for
+~translations_at(pos)~. The indicators no longer need to be cloned; the
+result is immutable.
 
-The event type is defined in ~src/translator/indication/events.rs~.
-Each position uses ~EnumSet<IndicationEvent>~ (from the ~enumset~ crate),
-which compiles to a compact integer with no per-position heap allocation.
-~Indicators::precompute()~ returns a ~PrecomputedIndications~ value that
-bundles the per-position event array with the event-to-translation map;
-callers ask for ~translations_at(pos)~ directly.
+The number signs depend on the rules chosen, so ~NumberSigns~ puts
+them in after the loop, as a rewriter over the translations chosen
+([[file:0032-number-mode.org][ADR-0032]]).
 
 ** Positive Consequences
 
@@ -149,8 +161,7 @@ callers ask for ~translations_at(pos)~ directly.
 - Indication logic is testable in isolation: the preprocessing pass can
   be unit-tested independently of the translation loop.
 - Contraction suppression (~dontContract~) is also pre-computed,
-  keeping the liblouis-equivalent behavior correct without live state in
-  the loop.
+  without live state in the loop.
 
 ** Negative Consequences
 
@@ -159,10 +170,9 @@ callers ask for ~translations_at(pos)~ directly.
 - The preprocessing pass is a second traversal of the input. This is
   also negligible compared to the translation work, but it is a
   structural change that new contributors will need to understand.
-- If a future liblouis feature introduces genuine feedback from
-  translation decisions back into indication state (analogous to
-  ~prevTransOpcode~ for ~midnum~, but without the ~exactdots~ escape
-  hatch), the pre-computation assumption would need to be revisited.
+- An indication that depends on the rules chosen can't be
+  pre-computed. The number signs are such a case, and go in a rewriter
+  instead; another would have to as well.
 
 ** Pros and Cons of the Options
 
@@ -189,9 +199,9 @@ callers ask for ~translations_at(pos)~ directly.
 
 ** Links
 
-- ~src/translator/indication/events.rs~ — ~IndicationEvent~ enum and ~IndicationEvents~ type
-- ~src/translator/indication.rs~ — ~PrecomputedIndications~, ~Indicators::precompute()~, ~From<TextAttribute>~ and ~From<&[TextAttributes]>~ bridge impls
-- ~src/translator/indication/numeric.rs~ — numeric indicator ~precompute()~
+- ~src/translator/indication.rs~ — ~PrecomputedIndications~, ~Indicators::precompute()~
+- ~src/translator/indication/numeric.rs~ — ~NumberSigns~, the rewriter for the number signs
+- [[file:0032-number-mode.org][ADR-0032]] — number mode from the rules applied
 - ~src/translator/indication/uppercase.rs~ — uppercase indicator ~precompute()~
 - ~src/text_attribute.rs~ — ~TextAttribute~ enum (what liblouis calls typeform)
 - [[https://github.com/liblouis/liblouis/blob/master/liblouis/lou_translateString.c][liblouis lou_translateString.c]] — authoritative reference for

@@ -2,13 +2,21 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* ACCEPTED ADR-0032: Back-translated number mode from the rules applied
+* ACCEPTED ADR-0032: Number mode from the rules applied
 - Deciders :: CE
-- Date :: [2026-12-04 Fri]
+- Date :: [2026-12-04 Fri], extended to forward translation [2026-12-17 Wed]
 
-Technical Story: [[https://github.com/liblouis/louis-rs/issues/95][#95]], step 5 of [[https://github.com/liblouis/louis-rs/issues/108][#108]].
+Technical Story: [[https://github.com/liblouis/louis-rs/issues/95][#95]] (backward), [[https://github.com/liblouis/louis-rs/issues/112][#112]] (forward), steps of [[https://github.com/liblouis/louis-rs/issues/108][#108]].
 
 ** Context and Problem Statement
+
+Whether the text is in a number decides how digits and the signs
+around them are translated: back-translating, whether a cell is read
+as a digit or a letter, and forward, whether a digit gets the number
+sign. louis-rs decided both before translation, from the input alone.
+liblouis decides both from the rules it has applied.
+
+*** Backward
 
 Back-translating, a cell can be a digit or a letter, and a sign can
 start, continue or end a number, depending on whether the text is in
@@ -57,7 +65,32 @@ a letter (en-GB ⠇⠑⠧⠑⠇ "£5vel", German ⠾⠬⠋ "stie6"), because the
 constrainer starts a number wherever the cell could start one; see
 [[https://github.com/liblouis/louis-rs/issues/95#issuecomment-7408800994][the comment on #95]].
 
-How should back-translation know whether it is in number mode?
+*** Forward
+
+Forward, the numeric indicator placed the number sign and the
+~nonumsign~ by walking the text before translation ([[file:0005-precomputed-indication-events.org][ADR-0005]]). That
+rests on the assumption that number mode follows from the text. In
+liblouis it depends on the rules chosen before the digit, in one of two
+ways (~lou_translateString.c~):
+
+- A table without ~numericmodechars~, ~midendnumericmodechars~ or
+  ~numericnocontchars~ puts the number sign before a digit unless a
+  digit comes before it or the rule chosen for the character before it
+  is a ~midnum~, or a ~decpoint~ after a digit (~insertNumberSign~).
+  ml ".1.5.3": the "." is translated by ~always \x002E 256~
+  (~malayalam.cti:639~), not by ~en-in-g1.ctb~'s ~decpoint . 46~, so
+  each digit after it starts a number of its own. louis-rs took "." for
+  a ~midnum~ character because a ~decpoint~ rule exists, whichever rule
+  was chosen.
+- A table with them keeps a number mode, but changes it only at the
+  positions where a rule starts (~checkNumericMode~). A character a
+  rule takes along with the one it starts at neither starts nor ends a
+  number. es-g0-g1 "234a5": ~context $d[%firstseries] %adddotfive~
+  starts at the "4" and takes "4a", so "5" needs no number sign.
+  louis-rs ended the number at the "a".
+
+How should translation, in either direction, know whether it is in
+number mode?
 
 ** Decision Drivers
 
@@ -67,22 +100,22 @@ How should back-translation know whether it is in number mode?
   translation ([[file:0005-precomputed-indication-events.org][ADR-0005]], [[file:0006-backward-indication-events.org][ADR-0006]]); no state in the loop that
   can't be derived from what was chosen so far.
 - One source of number mode for every rule that depends on it.
-- No change to forward translation, where number mode follows from the
-  text.
-- No measurable slowdown of back-translation.
+- No measurable slowdown, also on long input.
 
 ** Considered Options
 
-1. *Keep the constrainer and refine it per case*, as so far.
-2. *Number mode from the translations chosen so far.* At each position
-   the loop derives number mode from the translations it has chosen,
-   as it already derives the text written so far for the look-behind
-   of backward rules (liblouis's ~back_setBefore~). The rules that
-   depend on number mode ask it: a digit cell in a number is read as
-   the digit, and ~endnum~, ~nonumsign~ and, if it helps, ~begnum~,
-   ~midnum~ and ~decpoint~ apply according to it.
-   ~BackwardNumericConstrainer~ goes away.
-3. *Translate twice.* Translate once with the constrainer, derive
+1. *Keep deciding from the input and refine it per case*, as so far:
+   ~BackwardNumericConstrainer~ backward, the numeric indicator forward.
+2. *Number mode from the translations chosen.* Backward, at each
+   position the loop derives number mode from the translations it has
+   chosen, as it already derives the text written so far for the
+   look-behind of backward rules (liblouis's ~back_setBefore~), and the
+   rules that depend on number mode ask it: a digit cell in a number is
+   read as the digit, and ~endnum~, ~nonumsign~ and, if it helps,
+   ~begnum~, ~midnum~ and ~decpoint~ apply according to it. Forward,
+   nothing in the loop depends on the number sign, so a rewriter puts
+   it in after the loop, from the translations chosen.
+3. *Translate twice.* Translate once deciding from the input, derive
    number mode from the rules chosen, and translate again with that.
    Converges in the common case, but not necessarily, and doubles the
    cost.
@@ -95,18 +128,8 @@ a function of the rules chosen. Option 3 doubles the cost and is still
 not exact; option 1 keeps accumulating refinements that can't be
 exact.
 
-Implemented in f2d1cd8, which answers the questions
-this ADR had left open:
+*Backward*, implemented in f2d1cd8:
 
-- *Results*: 5 fewer failures in the YAML suite and no new ones. 3
-  en-GB-g2 tests marked ~xfail~ that passed now fail as they do in
-  liblouis: ⠼⠛⠸⠌⠼⠁⠚ is "7/aj" in both, where the constrainer's guess
-  gave "7/10". en-GB-g2 ⠇⠼⠁ is "£1", ⠇⠼⠃⠚ "£20",
-  and de-g0-detailed ⠼⠠⠑⠋ "'56". The cases the constrainer handled
-  by refinement give what liblouis gives: Punjabi ⠅⠼ "ਕਣ", sk-g1 ⠨⠼⠼⠁
-  "ĺ1" and ⠁⠨⠼ "aĺ", da-dk-g26 ⠼⠃⠘⠬⠁⠚ "2^10", hu-hu-g1 ⠨⠁⠼⠁ "A1",
-  en-us-g2 ⠠⠶⠼⠁⠶⠄ "[1]". Punjabi ⠼⠼⠁ is now "੧", as in liblouis,
-  where the constrainer gave "ਅ".
 - *Shape*: number mode is a function of the translations chosen so
   far, ~NumberMode::in_number~, like ~follows_joinword~. It finds the
   last translation that starts or ends a number; after one that starts
@@ -123,9 +146,9 @@ this ADR had left open:
   as numeric mode characters for its tests.
 - *Cost*: none measurable; the whole suite takes the same time, within
   the noise of a few percent.
-- *Other modes*: not tried. Backward capitals and no-contraction mode
-  have the same structure in liblouis and could follow the same way;
-  each needs its own prototype.
+- *Other modes*: backward capitals work from the rules applied too,
+  as a rewriter ([[file:0033-backward-capitals-scopes.org][ADR-0033]]); no-contraction mode has the same structure
+  in liblouis and needs its own prototype.
 
 ~BackwardNumericConstrainer~ and ~Constraint::PreferDigit~ are removed,
 with the refinements they carried.
@@ -135,24 +158,46 @@ as in liblouis, where the constrainer gave "£evel". ~begnum £ 123~
 takes the "l" of "level" before a cell that is also a digit; that is
 for the table to resolve.
 
+*Forward*, implemented on top of it:
+
+- *Shape*: ~NumberSigns~ (~indication/numeric.rs~) is a rewriter, the
+  first one applied. It puts the number sign and the ~nonumsign~ at the
+  positions where a rule starts, after the indications there, from the
+  translations chosen before. The number mode of a table with numeric
+  mode characters is a function of those translations: it goes back no
+  further than the last rule start at a character that can't be in a
+  number.
+- *Scope*: the number signs only. ~midnum~ and ~decpoint~ keep their
+  trie transitions on the characters around them.
+- *Cost*: none measurable, on the suite or on 30,000 characters of
+  Spanish.
+
+The numeric indicator is removed; backward, it never placed a number
+sign, its input being braille.
+
 *** Positive Consequences
 
-- Number mode back-translated as liblouis does, from the rules
-  applied, without guesses about rules that may or may not win.
+- Number mode translated as liblouis does in both directions, from the
+  rules applied, without guesses about rules that may or may not win.
 - One source of number mode for every number opcode.
-- ~BackwardNumericConstrainer~ and its refinements go.
+- ~BackwardNumericConstrainer~, the numeric indicator and their
+  refinements go.
 
 *** Negative Consequences
 
 - Back-translation depends on one more thing the loop has chosen,
   beside the text written so far; [[file:0006-backward-indication-events.org][ADR-0006]]'s premise no longer holds
   for number mode.
-- Number mode can no longer be tested on its own, from the cells, but
-  only through translation.
+- Forward, the number signs are no longer indicators placed before
+  translation ([[file:0005-precomputed-indication-events.org][ADR-0005]]); a rewriter places them after it.
+- Number mode can no longer be tested on its own, from the input, but
+  only together with the translations chosen.
 
 ** Links
 
-- Amends [[file:0006-backward-indication-events.org][ADR-0006]] for number mode
+- Amends [[file:0005-precomputed-indication-events.org][ADR-0005]] for the number signs and [[file:0006-backward-indication-events.org][ADR-0006]] for number mode
 - [[https://github.com/liblouis/louis-rs/issues/95][#95]], with the uniform model of the number opcodes in its comments
-- ~src/translator/table/number_mode.rs~: ~NumberMode~
+- ~src/translator/table/number_mode.rs~: ~NumberMode~, backward
+- ~src/translator/indication/numeric.rs~: ~NumberSigns~, forward
 - liblouis ~lou_backTranslateString.c~: ~itsANumber~, ~back_selectRule~
+- liblouis ~lou_translateString.c~: ~insertNumberSign~, ~checkNumericMode~

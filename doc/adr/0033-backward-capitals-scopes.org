@@ -15,7 +15,7 @@ Back-translating, a capital indicator says which of the characters
 written after it are uppercase. ~BackwardCaps~
 (~src/translator/indication/uppercase.rs~) decides that once the rules
 are chosen, as a rewriter over the translations: capitals change no
-rule's choice. In that respect it already does what [[file:0032-backward-number-mode.org][ADR-0032]] did for
+rule's choice. In that respect it already does what [[file:0032-number-mode.org][ADR-0032]] did for
 number mode: it works from the rules applied, not from the cells.
 
 Its shape is the problem. ~apply~ walks the translations with a state
@@ -45,7 +45,7 @@ in a form that follows from what the indicators mean?
   the YAML tests, not from the C. The implementation is written without
   the C sources open.
 - A function of the translations chosen, with no state carried through
-  a loop ([[file:0032-backward-number-mode.org][ADR-0032]], ~NumberMode::in_number~).
+  a loop ([[file:0032-number-mode.org][ADR-0032]], ~NumberMode::in_number~).
 - The vocabulary of forward indication: letters, words and passages
   ([[file:0031-indication-runs.org][ADR-0031]]).
 - No change to forward translation, and no measurable slowdown.
@@ -151,7 +151,7 @@ this ADR had left open:
 ** Links
 
 - [[file:0030-license.org][ADR-0030]]: the audit and the licence question
-- [[file:0032-backward-number-mode.org][ADR-0032]]: back-translated number mode from the rules applied
+- [[file:0032-number-mode.org][ADR-0032]]: back-translated number mode from the rules applied
 - [[file:0031-indication-runs.org][ADR-0031]]: letters, words and passages in forward indication
 - ~src/translator/indication/uppercase.rs~: ~BackwardCaps~
 - liblouis manual (~doc/liblouis.texi~): the capitals opcodes

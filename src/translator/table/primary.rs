@@ -110,7 +110,7 @@ struct PrimaryTableBuilder {
     nocross_trie: Trie,
     match_patterns: MatchPatternsBuilder,
     context_patterns: ContextPatternsBuilder,
-    numeric_indicator: numeric::IndicatorBuilder,
+    number_signs: numeric::NumberSignsBuilder,
     uppercase_indicator: uppercase::IndicatorBuilder,
     mode_indicator: mode::IndicatorBuilder,
     lettersign_indicator: lettersign::IndicatorBuilder,
@@ -178,7 +178,7 @@ impl PrimaryTableBuilder {
                 .with_standing_alone_scanner(standing_alone),
             match_patterns: MatchPatternsBuilder::new(),
             context_patterns: ContextPatternsBuilder::new(),
-            numeric_indicator: numeric::IndicatorBuilder::new(),
+            number_signs: numeric::NumberSignsBuilder::new(),
             uppercase_indicator: uppercase::IndicatorBuilder::new(),
             mode_indicator: mode::IndicatorBuilder::new(),
             lettersign_indicator: lettersign::IndicatorBuilder::new(),
@@ -356,6 +356,10 @@ impl PrimaryTableBuilder {
 
     fn build(self, direction: Direction, ctx: &TableContext) -> PrimaryTable {
         let triggers = self.compbrl_triggers;
+        let number_signs = self
+            .number_signs
+            .build()
+            .filter(|_| direction == Direction::Forward);
         let indicators = [
             self.computer_braille_indicator
                 .build()
@@ -370,7 +374,6 @@ impl PrimaryTableBuilder {
                 .build(ctx)
                 .map(Indicator::Uppercase),
             self.mode_indicator.build(ctx).map(Indicator::Mode),
-            self.numeric_indicator.build().map(Indicator::Numeric),
         ]
         .into_iter()
         .flatten()
@@ -378,6 +381,8 @@ impl PrimaryTableBuilder {
         PrimaryTable {
             rewriters: Rewriters::new(
                 [
+                    // first, as the number signs were with the indications
+                    number_signs.map(Rewriter::NumberSigns),
                     self.endnum_letter_sign.map(Rewriter::EndnumLetterSign),
                     (direction == Direction::Forward)
                         .then(|| self.contraction_signs.build())
@@ -782,7 +787,7 @@ impl PrimaryTable {
                     builder.insert_character(*character, &dots.to_string(), direction, rule);
                 }
                 Rule::Numsign { dots } => {
-                    builder.numeric_indicator.numsign(&dots.to_string(), rule);
+                    builder.number_signs.numsign(&dots.to_string(), rule);
                     // Unlike the other indicators, `numsign` wins over a letter with the
                     // same dots (Punjabi ਣ, Latvian ž, both 3456): liblouis tries a
                     // cell's character definition only after the rules on it, and a
@@ -792,7 +797,7 @@ impl PrimaryTable {
                     }
                 }
                 Rule::Nonumsign { dots, .. } => {
-                    builder.numeric_indicator.nonumsign(&dots.to_string(), rule);
+                    builder.number_signs.nonumsign(&dots.to_string(), rule);
                     builder.numeric_constrainer.nonumsign(&dots.to_string());
                     if direction == Direction::Backward
                         && PrimaryTableBuilder::backward_indicator_dots_available(
@@ -809,17 +814,17 @@ impl PrimaryTable {
                     }
                 }
                 Rule::Numericnocontchars { chars } => {
-                    builder.numeric_indicator.numericnocontchars(chars);
+                    builder.number_signs.numericnocontchars(chars);
                     builder.numeric_constrainer.numeric_mode();
                 }
                 Rule::Numericmodechars { chars } => {
-                    builder.numeric_indicator.numericmodechars(chars);
+                    builder.number_signs.numericmodechars(chars);
                     builder.numeric_constrainer.numeric_mode();
                     builder.mode_indicator.numeric_mode_chars(chars);
                     builder.number_mode.numeric_mode_chars(chars);
                 }
                 Rule::Midendnumericmodechars { chars } => {
-                    builder.numeric_indicator.midendnumericmodechars(chars);
+                    builder.number_signs.midendnumericmodechars(chars);
                     builder.numeric_constrainer.numeric_mode();
                     builder.mode_indicator.numeric_mode_chars(chars);
                     builder.number_mode.numeric_mode_chars(chars);
@@ -1653,10 +1658,8 @@ impl PrimaryTable {
                 Rule::Decpoint {
                     character, dots, ..
                 } => {
-                    // A decimal point extends the numeric run: digits that follow it
-                    // must not get a second numsign.
+                    // chosen after a digit, it keeps the number going, see `NumberSigns`
                     let s = character.to_string();
-                    builder.numeric_indicator.midnum(&s);
                     match direction {
                         Direction::Forward => builder.get_trie_mut(rule).insert(
                             &s,
@@ -1685,7 +1688,6 @@ impl PrimaryTable {
                     }
                 }
                 Rule::Midnum { chars, dots, .. } => {
-                    builder.numeric_indicator.midnum(chars);
                     builder.get_trie_mut(rule).insert(
                         chars,
                         &dots.to_string(),
@@ -1917,7 +1919,7 @@ impl PrimaryTable {
             )
         });
         builder
-            .numeric_indicator
+            .number_signs
             .numeric_characters(if uses_numeric_mode {
                 numeric_chars.clone()
             } else {
@@ -2571,7 +2573,16 @@ impl PrimaryTable {
                 break;
             }
         }
-        self.rewriters.apply(translations)
+        // no indicator in the word at the cursor or in computer braille
+        let indicate_at = |pos: usize| {
+            !constraints.in_cursor_word_at(pos)
+                && !spans.iter().any(|span| {
+                    span.class() == crate::EmphasisSpan::COMPUTER_BRAILLE
+                        && span.range().contains(&pos)
+                })
+        };
+        let chars: Vec<char> = input.chars().collect();
+        self.rewriters.apply(translations, &chars, &indicate_at)
     }
 
     /// Whether `t` comes from an opcode that liblouis switches off in a word with a

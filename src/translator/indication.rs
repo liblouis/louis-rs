@@ -14,7 +14,6 @@
 //! The indicator types are:
 //! * [`computer_braille::Indicator`]: wraps computer-braille spans with begcomp/endcomp
 //! * [`emphasis::Indicator`]: detects emphasis runs and emits letter/word/phrase indicators
-//! * [`numeric::Indicator`]: detects digit sequences and emits number-sign indicators
 //! * [`uppercase::Indicator`]: detects uppercase runs and emits capitalisation indicators
 //! * [`mode::Indicator`]: detects character class runs and emits mode indicators
 //! * [`lettersign::Indicator`]: detects isolated letters that require a letter sign
@@ -27,6 +26,8 @@
 //! insert translations or change them. Don't guess the choice from the text in an
 //! indicator. Unlike the pipeline's pass2 to pass4, which apply table rules to a string,
 //! rewriters are built in and see each translation's rule. They are:
+//! * [`numeric::NumberSigns`]: puts the number sign and the `nonumsign` where the rules
+//!   chosen start and end a number (forward)
 //! * [`contraction::ContractionSigns`]: puts the `nocontractsign` and letter sign in
 //!   front of a `contraction` rule chosen (forward)
 //! * [`lettersign::EndnumLetterSign`]: takes the letter sign back off in front of an
@@ -65,7 +66,6 @@ pub enum Indicator {
     Emphasis(emphasis::Indicator),
     LetterSign(lettersign::Indicator),
     Mode(mode::Indicator),
-    Numeric(numeric::Indicator),
     Uppercase(uppercase::Indicator),
 }
 
@@ -96,7 +96,6 @@ impl Indicator {
                 ) => IndicationOrder::ModeEnd,
                 _ => IndicationOrder::Mode,
             }),
-            Indicator::Numeric(i) => (i.precompute(input), |_| IndicationOrder::Numeric),
         };
         pairs
             .into_iter()
@@ -156,9 +155,6 @@ pub enum IndicationOrder {
     Mode,
     /// The begin of capitals, or a capital letter, closest to the word
     Capitals,
-    /// Last, as in liblouis: "1A" must give ⠠⠰ for en-ueb-g2's pass2 rule `_$D[@6-56]$U`
-    /// to drop the nonumsign in front of a capital
-    Numeric,
 }
 
 /// The result of pre-computing indications for a given input.
@@ -222,9 +218,7 @@ impl Indicators {
             }
             emphasis[pos] |= !matches!(
                 order,
-                IndicationOrder::ComputerBraille
-                    | IndicationOrder::LetterSign
-                    | IndicationOrder::Numeric
+                IndicationOrder::ComputerBraille | IndicationOrder::LetterSign
             );
             indications[pos].push(t);
         }
@@ -239,6 +233,9 @@ impl Indicators {
 /// Rewrites the chosen translations, see [Rewriters](self#rewriters).
 #[derive(Debug, Clone)]
 pub enum Rewriter {
+    /// Puts the number sign and the `nonumsign` where the rules chosen start and end a
+    /// number (forward).
+    NumberSigns(numeric::NumberSigns),
     /// Puts the `nocontractsign` and letter sign in front of a `contraction` (forward).
     ContractionSigns(contraction::ContractionSigns),
     /// Takes the letter sign back off in front of an `endnum` (forward).
@@ -257,8 +254,14 @@ pub enum Rewriter {
 }
 
 impl Rewriter {
-    fn apply(&self, translations: Vec<ResolvedTranslation>) -> Vec<ResolvedTranslation> {
+    fn apply(
+        &self,
+        translations: Vec<ResolvedTranslation>,
+        chars: &[char],
+        indicate_at: &dyn Fn(usize) -> bool,
+    ) -> Vec<ResolvedTranslation> {
         match self {
+            Rewriter::NumberSigns(a) => a.apply(translations, chars, indicate_at),
             Rewriter::ContractionSigns(a) => a.apply(translations),
             Rewriter::EndnumLetterSign(a) => a.apply(translations),
             Rewriter::LargeSigns(a) => a.apply(translations),
@@ -278,17 +281,23 @@ impl Rewriters {
         Rewriters(rewriters)
     }
 
-    pub fn apply(&self, translations: Vec<ResolvedTranslation>) -> Vec<ResolvedTranslation> {
-        self.0
-            .iter()
-            .fold(translations, |t, rewriter| rewriter.apply(t))
+    /// Rewrite `translations` of the input `chars`; `indicate_at` says whether an indicator
+    /// may go at a position
+    pub fn apply(
+        &self,
+        translations: Vec<ResolvedTranslation>,
+        chars: &[char],
+        indicate_at: &dyn Fn(usize) -> bool,
+    ) -> Vec<ResolvedTranslation> {
+        self.0.iter().fold(translations, |t, rewriter| {
+            rewriter.apply(t, chars, indicate_at)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collections::HashSet;
     use crate::{
         parser::{AnchoredRule, CharacterClass, CharacterClasses, RuleParser},
         translator::table::TableContext,
@@ -300,11 +309,6 @@ mod tests {
 
     #[test]
     fn precompute_combines_indicators() {
-        let mut num_builder = numeric::IndicatorBuilder::new();
-        num_builder.numeric_characters(HashSet::from_iter(['1', '2', '3']));
-        num_builder.numsign("⠼", &rule("numsign 3456"));
-        let numeric = Indicator::Numeric(num_builder.build().unwrap());
-
         let mut cap_builder = uppercase::IndicatorBuilder::new();
         cap_builder.capsletter("⠠", &rule("capsletter 6"));
         let classes = CharacterClasses::new(&[
@@ -314,8 +318,12 @@ mod tests {
         let ctx = TableContext::new(classes, CharacterClasses::default(), Default::default());
         let uppercase = Indicator::Uppercase(cap_builder.build(&ctx).unwrap());
 
-        let indicators = Indicators::new(vec![numeric, uppercase]);
-        let indications = indicators.precompute("A1", &[]);
+        let mut letsign_builder = lettersign::IndicatorBuilder::new();
+        letsign_builder.letsign("⠰", &rule("letsign 56"));
+        let lettersign = Indicator::LetterSign(letsign_builder.build(&ctx).unwrap());
+
+        let indicators = Indicators::new(vec![uppercase, lettersign]);
+        let indications = indicators.precompute("A b", &[]);
 
         let outputs_at = |pos| {
             indications
@@ -324,7 +332,8 @@ mod tests {
                 .map(|t| t.output().to_string())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(outputs_at(0), vec!["⠠"]); // capsletter for 'A'
-        assert_eq!(outputs_at(1), vec!["⠼"]); // numsign for '1'
+        // the letter sign before the capital, whatever the order of the indicators
+        assert_eq!(outputs_at(0), vec!["⠰", "⠠"]);
+        assert_eq!(outputs_at(2), vec!["⠰"]);
     }
 }
