@@ -198,7 +198,7 @@ impl<'a> TestMatrix<'a> {
                 }
                 rules
             }
-            None => vec![],
+            None => return Ok(DisplayTable::unicode_braille()),
         };
         Ok(DisplayTable::compile(&display_rules, direction))
     }
