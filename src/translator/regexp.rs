@@ -739,7 +739,7 @@ impl CompiledRegexp {
     /// input, and without character definitions
     #[cfg(test)]
     pub fn find(&self, input: &str, env: &Environment) -> Option<ResolvedTranslation> {
-        self.find_anchored(input, env, false, &CharacterWriter::default())
+        self.find_anchored(input, env, false, &CharacterWriter::verbatim())
     }
 
     /// If the input matches the regular expression in the given environment return the associated

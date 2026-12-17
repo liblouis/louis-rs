@@ -817,11 +817,11 @@ mod tests {
             ResolvedTranslation::new("abc", "A_B_C", 3, TranslationStage::Main, origin.clone());
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("abc", "", &env, true, &CharacterWriter::default()),
+            patterns.find("abc", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         assert_eq!(
-            patterns.find("def", "", &env, true, &CharacterWriter::default()),
+            patterns.find("def", "", &env, true, &CharacterWriter::verbatim()),
             []
         );
     }
@@ -850,12 +850,12 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 1, 3));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("abc", "", &env, true, &CharacterWriter::default()),
+            patterns.find("abc", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         assert!(
             patterns
-                .find("def", "", &env, true, &CharacterWriter::default())
+                .find("def", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -884,13 +884,13 @@ mod tests {
         let patterns = builder.build();
         // matches when `input` truly starts at position 0 of the whole string being translated
         assert_eq!(
-            patterns.find("a", "", &env, true, &CharacterWriter::default()),
+            patterns.find("a", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         // does not match when we are mid-string, even though the substring looks identical
         assert!(
             patterns
-                .find("a", "", &env, false, &CharacterWriter::default())
+                .find("a", "", &env, false, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -919,13 +919,13 @@ mod tests {
         let patterns = builder.build();
         // matches when "a" is exactly the whole remaining input
         assert_eq!(
-            patterns.find("a", "", &env, true, &CharacterWriter::default()),
+            patterns.find("a", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         // does not match when there is trailing input after "a"
         assert!(
             patterns
-                .find("ab", "", &env, true, &CharacterWriter::default())
+                .find("ab", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -958,12 +958,12 @@ mod tests {
             ResolvedTranslation::new("a", "X", 1, TranslationStage::Main, origin.clone());
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("a", "", &env, true, &CharacterWriter::default()),
+            patterns.find("a", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         assert!(
             patterns
-                .find("a", "", &env, false, &CharacterWriter::default())
+                .find("a", "", &env, false, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -993,11 +993,11 @@ mod tests {
         // "not at the beginning" -- opposite of `context_at_beginning_anchor`
         assert!(
             patterns
-                .find("a", "", &env, true, &CharacterWriter::default())
+                .find("a", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
         assert_eq!(
-            patterns.find("a", "", &env, false, &CharacterWriter::default()),
+            patterns.find("a", "", &env, false, &CharacterWriter::verbatim()),
             [translation]
         );
     }
@@ -1034,19 +1034,19 @@ mod tests {
         // candidates, counts the digit too
         let translation = ResolvedTranslation::new("b", "X", 2, stage, origin.clone());
         assert_eq!(
-            patterns.find("b", "a", &env, false, &CharacterWriter::default()),
+            patterns.find("b", "a", &env, false, &CharacterWriter::verbatim()),
             [translation]
         );
         // does not fire when the preceding character isn't a digit
         assert!(
             patterns
-                .find("b", "b", &env, false, &CharacterWriter::default())
+                .find("b", "b", &env, false, &CharacterWriter::verbatim())
                 .is_empty()
         );
         // nor at the start of the input, with nothing before it
         assert!(
             patterns
-                .find("b", "", &env, true, &CharacterWriter::default())
+                .find("b", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -1082,13 +1082,13 @@ mod tests {
         // is 2, reflecting the whole "b"+"z" span that was checked
         let translation = ResolvedTranslation::new("b", "X", 2, stage, origin.clone());
         assert_eq!(
-            patterns.find("bz", "", &env, true, &CharacterWriter::default()),
+            patterns.find("bz", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         // does not fire when followed by a digit
         assert!(
             patterns
-                .find("b1", "", &env, true, &CharacterWriter::default())
+                .find("b1", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -1127,7 +1127,7 @@ mod tests {
                     preceding,
                     &env,
                     preceding.is_empty(),
-                    &CharacterWriter::default(),
+                    &CharacterWriter::verbatim(),
                 )
                 .iter()
                 .map(|t| (t.output().to_string(), t.length()))
@@ -1183,17 +1183,17 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 0, 1));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("-", "", &env, true, &CharacterWriter::default()),
+            patterns.find("-", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         assert!(
             patterns
-                .find("-0", "", &env, true, &CharacterWriter::default())
+                .find("-0", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
         assert!(
             patterns
-                .find("-", "", &env, false, &CharacterWriter::default())
+                .find("-", "", &env, false, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -1229,12 +1229,12 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 0, 1));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("⠕⠐⠽", "", &env, true, &CharacterWriter::default()),
+            patterns.find("⠕⠐⠽", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         assert!(
             patterns
-                .find("⠕", "", &env, true, &CharacterWriter::default())
+                .find("⠕", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -1270,12 +1270,12 @@ mod tests {
                 .with_mappings(PositionMapping::run(0, 1, 3));
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("{{{abc}}}", "", &env, true, &CharacterWriter::default()),
+            patterns.find("{{{abc}}}", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         assert!(
             patterns
-                .find("def", "", &env, true, &CharacterWriter::default())
+                .find("def", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }
@@ -1316,12 +1316,12 @@ mod tests {
         .with_mappings([PositionMapping::run(0, 0, 3), PositionMapping::run(3, 4, 3)].concat());
         let patterns = builder.build();
         assert_eq!(
-            patterns.find("{{{abc}}}", "", &env, true, &CharacterWriter::default()),
+            patterns.find("{{{abc}}}", "", &env, true, &CharacterWriter::verbatim()),
             [translation]
         );
         assert!(
             patterns
-                .find("def", "", &env, true, &CharacterWriter::default())
+                .find("def", "", &env, true, &CharacterWriter::verbatim())
                 .is_empty()
         );
     }

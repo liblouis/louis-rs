@@ -87,8 +87,13 @@ impl MultipassTable {
         env: &Environment,
         at_start: bool,
     ) -> Vec<ResolvedTranslation> {
-        self.patterns
-            .find(input, preceding, env, at_start, &CharacterWriter::default())
+        self.patterns.find(
+            input,
+            preceding,
+            env,
+            at_start,
+            &CharacterWriter::verbatim(),
+        )
     }
 
     pub fn trace(&self, input: &str) -> Vec<ResolvedTranslation> {

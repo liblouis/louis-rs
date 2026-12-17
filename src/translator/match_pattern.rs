@@ -199,7 +199,7 @@ impl MatchPatterns {
     /// of `preceding`, no flag for the start of the input is needed.
     pub fn find(&self, input: &str, preceding: &str) -> Vec<ResolvedTranslation> {
         let env = Environment::new();
-        let writer = CharacterWriter::default();
+        let writer = CharacterWriter::verbatim();
         self.index
             .candidates(input)
             .iter()

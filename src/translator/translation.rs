@@ -739,7 +739,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("", 0..0, 0, &CharacterWriter::default());
+        let result = translation.resolve("", 0..0, 0, &CharacterWriter::verbatim());
 
         assert_eq!(result.input(), "");
         assert_eq!(result.output(), "");
@@ -753,7 +753,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("captured", 0..8, 0, &CharacterWriter::default());
+        let result = translation.resolve("captured", 0..8, 0, &CharacterWriter::verbatim());
 
         assert_eq!(result.input(), "captured");
         assert_eq!(result.output(), "captured");
@@ -771,7 +771,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("MIDDLE", 0..8, 0, &CharacterWriter::default());
+        let result = translation.resolve("MIDDLE", 0..8, 0, &CharacterWriter::verbatim());
 
         assert_eq!(result.input(), "MIDDLE");
         assert_eq!(result.output(), "<MIDDLE>");
@@ -791,7 +791,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("xyz", 0..8, 0, &CharacterWriter::default());
+        let result = translation.resolve("xyz", 0..8, 0, &CharacterWriter::verbatim());
 
         assert_eq!(result.input(), "xyz");
         // like liblouis's swapReplace, a character the swap class lacks is dropped
@@ -810,7 +810,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("café🚀🚀", 0..6, 0, &CharacterWriter::default());
+        let result = translation.resolve("café🚀🚀", 0..6, 0, &CharacterWriter::verbatim());
 
         assert_eq!(result.input(), "café🚀🚀");
         assert_eq!(result.length(), 6);

@@ -1,4 +1,5 @@
-//! How a character comes out by itself: by its definition, or else as an undefined character
+//! How a character comes out by itself: unchanged in a pass, by its definition, or else as
+//! an undefined character
 
 use crate::{
     Direction,
@@ -7,11 +8,8 @@ use crate::{
 };
 
 /// What an undefined character comes out as
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 enum Undefined {
-    /// As itself, as a pass copies it
-    #[default]
-    Kept,
     /// As the table's `undefined` rule says
     Rule(String),
     /// As an escape, `'\x4e2d'` forward, `\1/` backward
@@ -20,18 +18,33 @@ enum Undefined {
     Dropped,
 }
 
-/// How a character comes out by itself: forward a character by its cells, backward a cell
-/// by its character, and one the table does not define as an undefined character. The
-/// main stage writes a character no rule takes with it, and a `context` rule the
-/// characters it translates. The default, for a pass, writes every character as itself.
-#[derive(Debug, Clone, Default)]
-pub struct CharacterWriter {
-    definitions: CharacterDefinition,
-    direction: Direction,
-    undefined: Undefined,
+/// How a character comes out by itself. The main stage writes a character no rule takes
+/// with it, and a `context` rule the characters it translates and the text before its
+/// `[`. A pass writes the text before its `[` too, but it does not translate it.
+#[derive(Debug, Clone)]
+pub struct CharacterWriter(Writer);
+
+#[derive(Debug, Clone)]
+enum Writer {
+    /// Every character as itself: a pass works within one alphabet, text to text or
+    /// cells to cells, so what it consumes comes out unchanged
+    Verbatim,
+    /// Every character by the table's character definitions: forward a character as its
+    /// cells, backward a cell as its character. A character the table does not define
+    /// comes out as `undefined` says.
+    Translating {
+        definitions: CharacterDefinition,
+        direction: Direction,
+        undefined: Undefined,
+    },
 }
 
 impl CharacterWriter {
+    /// A writer that writes every character as itself, for a pass
+    pub fn verbatim() -> Self {
+        Self(Writer::Verbatim)
+    }
+
     /// A writer by the table's `definitions` and its `undefined` rule, if any; with
     /// `no_undefined` an undefined character without a rule is dropped
     pub fn new(
@@ -45,55 +58,69 @@ impl CharacterWriter {
             None if no_undefined => Undefined::Dropped,
             None => Undefined::Escaped,
         };
-        Self {
+        Self(Writer::Translating {
             definitions,
             direction,
             undefined,
-        }
+        })
     }
 
     /// What `c` comes out as
     pub fn write(&self, c: char) -> String {
-        match self.direction {
-            Direction::Forward => self.definitions.get(&c).cloned(),
-            Direction::Backward => self.definitions.character(&c.to_string()).map(String::from),
+        match &self.0 {
+            Writer::Verbatim => c.to_string(),
+            Writer::Translating {
+                definitions,
+                direction,
+                ..
+            } => match direction {
+                Direction::Forward => definitions.get(&c).cloned(),
+                Direction::Backward => definitions.character(&c.to_string()).map(String::from),
+            }
+            .unwrap_or_else(|| self.write_undefined(c)),
         }
-        .unwrap_or_else(|| self.write_undefined(c))
     }
 
     /// What `c` comes out as when the table does not define it
     pub fn write_undefined(&self, c: char) -> String {
-        match &self.undefined {
-            Undefined::Kept => c.to_string(),
+        let Writer::Translating {
+            definitions,
+            direction,
+            undefined,
+        } = &self.0
+        else {
+            return c.to_string();
+        };
+        match undefined {
             Undefined::Rule(rule) => rule.clone(),
             Undefined::Dropped => String::new(),
-            Undefined::Escaped => match self.direction {
+            Undefined::Escaped => match direction {
                 // the output is braille, so the escape is spelled in braille
-                Direction::Forward => self.escape_to_braille(&unknown_hex(c)),
+                Direction::Forward => escape_to_braille(definitions, &unknown_hex(c)),
                 // the output is text, so the escape is spelled in text, and a character
                 // that is not a cell has no dots to spell out
                 Direction::Backward => unknown_dots(c).unwrap_or_else(|| unknown_hex(c)),
             },
         }
     }
+}
 
-    /// Render the characters of an escape as braille, preferring the table's own
-    /// definitions and falling back to [`fallback`] for what it does not define. As in
-    /// liblouis, only a definition of one cell counts, so the escape keeps one cell per
-    /// character: `en-ueb-g1.ctb` writes a backslash as two cells, and the escape uses
-    /// the fallback's instead.
-    fn escape_to_braille(&self, escape: &str) -> String {
-        escape
-            .chars()
-            .map(|c| {
-                self.definitions
-                    .get(&c)
-                    .filter(|t| t.chars().count() == 1)
-                    .cloned()
-                    .unwrap_or_else(|| fallback(c).to_string())
-            })
-            .collect()
-    }
+/// Render the characters of an escape as braille, preferring the table's own
+/// `definitions` and falling back to [`fallback`] for what it does not define. As in
+/// liblouis, only a definition of one cell counts, so the escape keeps one cell per
+/// character: `en-ueb-g1.ctb` writes a backslash as two cells, and the escape uses
+/// the fallback's instead.
+fn escape_to_braille(definitions: &CharacterDefinition, escape: &str) -> String {
+    escape
+        .chars()
+        .map(|c| {
+            definitions
+                .get(&c)
+                .filter(|t| t.chars().count() == 1)
+                .cloned()
+                .unwrap_or_else(|| fallback(c).to_string())
+        })
+        .collect()
 }
 
 /// Spell an undefined character as the hex escape liblouis prints for it
