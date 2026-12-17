@@ -857,6 +857,17 @@ mod tests {
     }
 
     #[test]
+    fn a_joinword_does_not_join_computer_braille() {
+        let table = "space \\s 0\nlowercase t 2345\nlowercase o 135\nlowercase x 1346\n\
+                     joinword to 235\ncompbrl xx\n";
+        let translator = Translator::from_table_source(table, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("to x"), "⠖⠭");
+        assert_eq!(translator.translate("to xx"), "⠞⠕⠀⠭⠭");
+        assert_eq!(translator.translate("to oxx"), "⠞⠕⠀⠕⠭⠭");
+        assert_eq!(translator.translate("to x xx"), "⠖⠭⠀⠭⠭");
+    }
+
+    #[test]
     fn a_joinnum_ranks_without_the_space_it_puts_back() {
         // no-no-g2 `joinnum § 346` and `word et 346`: "et" writes more characters than "§",
         // so "⠬⠂" is "et,", not "§ ,"

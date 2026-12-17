@@ -264,7 +264,7 @@ impl Rewriter {
             Rewriter::NumberSigns(a) => a.apply(translations, chars, indicate_at),
             Rewriter::ContractionSigns(a) => a.apply(translations),
             Rewriter::EndnumLetterSign(a) => a.apply(translations),
-            Rewriter::LargeSigns(a) => a.apply(translations),
+            Rewriter::LargeSigns(a) => a.apply(translations, indicate_at),
             Rewriter::BackwardIndicators(a) => a.apply(translations),
             Rewriter::BackwardCaps(a) => a.apply(translations),
             Rewriter::BackwardLargeSigns(a) => a.apply_backward(translations),

@@ -40,7 +40,14 @@ impl LargeSigns {
     /// two large signs. It drops only spaces at the end of the braille so far, so an indication after
     /// the spaces, such as the capital sign of "of The", keeps them. The spaces stay as
     /// translations, without output, so that position maps still find their input.
-    pub fn apply(&self, mut translations: Vec<ResolvedTranslation>) -> Vec<ResolvedTranslation> {
+    ///
+    /// A large sign before a word in computer braille, where `indicate_at` allows no
+    /// indicator, isn't one: "and the www.example.com" keeps the space before "the".
+    pub fn apply(
+        &self,
+        mut translations: Vec<ResolvedTranslation>,
+        indicate_at: &dyn Fn(usize) -> bool,
+    ) -> Vec<ResolvedTranslation> {
         let input: Vec<char> = translations
             .iter()
             .flat_map(|t| t.input().chars().collect::<Vec<_>>())
@@ -56,7 +63,8 @@ impl LargeSigns {
             }
             match t.rule() {
                 Some(Rule::Largesign { .. })
-                    if self.stands_alone(&input, start, pos, after_largesign) =>
+                    if self.stands_alone(&input, start, pos, after_largesign)
+                        && self.next_word(&input, pos).is_none_or(indicate_at) =>
                 {
                     if after_largesign {
                         // the spaces at the end of the braille so far, past what wrote none
@@ -126,6 +134,11 @@ impl LargeSigns {
         translations
     }
 
+    /// Where the word after `pos` starts, if there is one
+    fn next_word(&self, input: &[char], pos: usize) -> Option<usize> {
+        (pos..input.len()).find(|&i| !self.space.contains(&input[i]))
+    }
+
     /// Whether `t` translates spaces only. An indication translates nothing, so it isn't.
     fn is_space(&self, t: &ResolvedTranslation) -> bool {
         let input = t.input();
@@ -187,6 +200,17 @@ mod tests {
         // a large sign in a word isn't one
         assert_eq!(translate("the then"), "⠮⠀⠮⠝");
         assert_eq!(translate("the"), "⠮");
+    }
+
+    #[test]
+    fn a_large_sign_before_computer_braille_keeps_the_space_before_it() {
+        let table = format!("{TABLE}compbrl xx\n");
+        let translator = Translator::from_table_source(&table, Direction::Forward).unwrap();
+        assert_eq!(translator.translate("and the xx"), "⠯⠀⠮⠀⠭⠭");
+        assert_eq!(translator.translate("and the  xx"), "⠯⠀⠮⠀⠀⠭⠭");
+        // only the last one is right before it
+        assert_eq!(translator.translate("and for the xx"), "⠯⠿⠀⠮⠀⠭⠭");
+        assert_eq!(translator.translate("and the x xx"), "⠯⠮⠀⠭⠀⠭⠭");
     }
 
     #[test]

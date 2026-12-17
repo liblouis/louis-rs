@@ -78,7 +78,8 @@ pub enum Constraint {
     /// This position is in a run of whitespace that a digit follows, so a `joinnum`
     /// rule just before it may fire and swallow the run, in forward translation.
     SpaceBeforeDigit,
-    /// Like [`Constraint::SpaceBeforeDigit`], but a letter follows, for `joinword`.
+    /// Like [`Constraint::SpaceBeforeDigit`], but a letter follows, for `joinword`, and
+    /// the word it starts is not in computer braille.
     SpaceBeforeLetter,
     /// Contractions are off at this position, in forward translation: it is in a word
     /// with a `nocont` string, or, with `capsnocont`, at or after a run of capitals.
@@ -509,6 +510,9 @@ impl CapsNoContConstrainer {
 /// `joinword` rule just before one may fire and swallow it, mirroring liblouis's
 /// `CTO_JoinNum` and `CTO_JoinableWord` (forward translation only). Like `prepunc`, a
 /// scan of any length that the trie's single-neighbor transitions can't express.
+///
+/// A `joinword` does not join a word in computer braille, such as the URL in "to
+/// www.example.com". A `joinnum` does, as in liblouis.
 #[derive(Debug, Clone)]
 pub struct JoinConstrainer {
     digit_chars: HashSet<char>,
@@ -517,9 +521,14 @@ pub struct JoinConstrainer {
 }
 
 impl JoinConstrainer {
-    fn compute(&self, input: &str) -> Vec<Constraints> {
+    fn compute(&self, input: &str, spans: &[EmphasisSpan]) -> Vec<Constraints> {
         let chars: Vec<char> = input.chars().collect();
         let mut constraints = vec![Constraints::empty(); chars.len()];
+        let in_computer_braille = |pos: usize| {
+            spans.iter().any(|span| {
+                span.class() == EmphasisSpan::COMPUTER_BRAILLE && span.range().contains(&pos)
+            })
+        };
         // scanning backward, remember what the next non-space is: both, for a character
         // that is a `digit` and a `litdigit`, as English "1st" joins with `joinword`
         let mut follows = Constraints::empty();
@@ -531,7 +540,7 @@ impl JoinConstrainer {
                 if self.digit_chars.contains(&chars[pos]) {
                     follows.insert(Constraint::SpaceBeforeDigit);
                 }
-                if self.letter_chars.contains(&chars[pos]) {
+                if self.letter_chars.contains(&chars[pos]) && !in_computer_braille(pos) {
                     follows.insert(Constraint::SpaceBeforeLetter);
                 }
             }
@@ -995,7 +1004,7 @@ impl Constrainer {
             Constrainer::Hyphenation(c) => c.compute(input),
             Constrainer::Type(c) => c.compute(input, spans),
             Constrainer::Punctuation(c) => c.compute(input),
-            Constrainer::Join(c) => c.compute(input),
+            Constrainer::Join(c) => c.compute(input, spans),
             Constrainer::NoCont(c) => c.compute(input),
             Constrainer::CapsNoCont(c) => c.compute(input),
             Constrainer::Repword(c) => c.compute(input),

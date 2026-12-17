@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased] - ReleaseDate
 
 ### Fixed
+- A `joinword` is not joined to a following word in computer braille, such
+  as a URL, and a `largesign` before one keeps the space in front of it
+  (#115).
 - Whether a digit gets the number sign depends on the rules chosen
   before it, not only on the text (#112, #123).
 - A position takes at most one rule that consumes nothing, the
