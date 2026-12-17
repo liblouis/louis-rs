@@ -4,10 +4,9 @@
   - ~louis::metadata::Index~ is public library API now, built from
     ~LOUIS_TABLE_PATH~ (~Index::new~) or from the caller's directories
     (~Index::with_search_path~).
-  - ~Index::find~ should match like ~lou_findTables~: liblouis ranks
-    the tables by how well they match the query and returns the best,
-    where we only return tables that carry every pair. liblouis means to replace table file names with
-    such queries in the long run.
+  - ~Index::find~ returns the best match first, see
+    [[file:doc/adr/0035-metadata-matching.org][ADR-0035]]. liblouis means to replace table file names with such
+    queries in the long run.
   - The CLI caches one index in a process-wide ~LazyLock~ over
     ~LOUIS_TABLE_PATH~ (~louis-cli/src/main.rs~, ~index()~). That cache
     must not become the way a ~Translator~ resolves a
@@ -43,18 +42,11 @@ neither pass nor fail. Moved here from ~doc/Liblouis_Parity.md~.
     surrogate pairs (~\xd83d\xde02~), for liblouis builds with 16-bit
     characters; a Rust ~char~ can't hold one half. Deliberate non-goal:
     the ~-ucs4.yaml~ variant, the same tests as code points, passes.
-  - 7: ambiguous metadata queries (~grc-international-common~, ~no~,
-    ~ja-kantenji~, ~zhcn-cbs~). ~lou_findTable~ scores its candidates
-    and always lands on one, we intersect and insist on exactly one;
-    see the metadata query entry under Todo.
   - 1: hyphenation dictionaries. ~hyph_en_US.dic~ rejected for its
     ISO-8859-1 encoding, though its patterns are plain ASCII; declared
     as UTF-8 in liblouis#2269.
   - 1: ~macro.yaml~, whose ~macro.utb~ uses the ~macro~ opcode. Deliberate
     non-goal ([[file:doc/adr/0012-unimplemented-opcodes.org][ADR-0012]]); liblouis runs it only when built with macros.
-  - 1: ~language:grc region:es~ finds no table: ~grc-international-es.utb~
-    declares ~locale: grc~, which liblouis reads as language and region
-    (#119).
 - [ ] The ~hyphenate~, ~hyphenateBraille~ and ~display~ test modes fall
   through a catch-all arm in ~louis-cli/src/test.rs~ and report
   nothing. ~de-eurobrl6.yaml~, ~hu-hu-g1-hyph_harness.yaml~ and

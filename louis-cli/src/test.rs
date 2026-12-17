@@ -26,8 +26,13 @@ pub enum TestError {
     NotIndexable(String),
     #[error("No table matches the query {0}")]
     NoTableForQuery(String),
-    #[error("The query {0} matches more than one table: {1:?}")]
-    AmbiguousTableQuery(String, Vec<PathBuf>),
+    /// The best match isn't the table that the YAML file asserts with `__assert-match`
+    #[error("The query {query} finds {found:?}, not {expected:?}")]
+    WrongTableForQuery {
+        query: String,
+        found: PathBuf,
+        expected: PathBuf,
+    },
 }
 
 impl From<Vec<TableError>> for TestError {
@@ -222,22 +227,23 @@ impl<'a> TestMatrix<'a> {
                 let rules = parser::table(text, None)?;
                 parser::expand_includes(rules, &search_path, &[])?
             }
-            Table::Query(query) => {
+            Table::Query { query, expected } => {
                 let index = crate::index().map_err(|e| TestError::NotIndexable(e.to_string()))?;
                 let query: metadata::Query =
                     query.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-                let matches: Vec<PathBuf> =
-                    index.find(&query).into_iter().map(PathBuf::from).collect();
-                match matches.as_slice() {
-                    [] => return Err(TestError::NoTableForQuery(query.to_string())),
-                    [path] => parser::table_expanded_in(path, &search_path)?,
-                    several => {
-                        return Err(TestError::AmbiguousTableQuery(
-                            query.to_string(),
-                            several.to_vec(),
-                        ));
-                    }
+                let Some(&found) = index.find(&query).first() else {
+                    return Err(TestError::NoTableForQuery(query.to_string()));
+                };
+                if let Some(expected) = expected
+                    && !found.ends_with(expected)
+                {
+                    return Err(TestError::WrongTableForQuery {
+                        query: query.to_string(),
+                        found: found.into(),
+                        expected: expected.clone(),
+                    });
                 }
+                parser::table_expanded_in(found, &search_path)?
             }
         };
         // the display table is a pipeline stage on the braille side, so the pipeline
@@ -316,7 +322,11 @@ impl<'a> TestMatrix<'a> {
 pub enum Table {
     /// A (file based) braille table
     Simple(PathBuf),
-    Query(TableQuery),
+    /// The table that best matches a metadata query, and the one that should
+    Query {
+        query: TableQuery,
+        expected: Option<PathBuf>,
+    },
     /// A list of (file based) braille tables
     List(Vec<PathBuf>),
     /// A braille table that is defined inline in the YAML file

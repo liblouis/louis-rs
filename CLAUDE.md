@@ -124,8 +124,8 @@ The repository is a workspace (ADR-0019). The root package `louis-rs` is the lib
 `louis-cli/src/test.rs` and `louis-cli/src/yaml.rs` running liblouis's YAML tests. The
 table index (`src/metadata.rs`, finding tables by their `#+key: value` metadata) is public
 library API (`louis::metadata`), as liblouis means to move from table file names to metadata
-queries. Its API is meant to stay; only its matching is to improve, ranking tables like
-`lou_findTables`.
+queries. It ranks tables by a rule of its own that finds what `lou_findTables` finds
+(ADR-0035).
 The CLI depends on the library like any other
 user; what it needs beyond the public API comes from `louis::internals` (`#[doc(hidden)]`,
 not semver-covered), which re-exports exactly those items. CLI-only dependencies (clap,

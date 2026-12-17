@@ -168,12 +168,9 @@ impl YAMLParser {
     fn table(&mut self) -> Result<Table, ParseError> {
         let table = match self.events.peek() {
             Some(Ok((Event::MappingStart(..), _))) => {
-                let query = self.table_query()?;
-                if query.contains_key("__assert-match") {
-                    Table::Simple(query.get("__assert-match").unwrap().into())
-                } else {
-                    Table::Query(query)
-                }
+                let mut query = self.table_query()?;
+                let expected = query.remove("__assert-match").map(PathBuf::from);
+                Table::Query { query, expected }
             }
             Some(Ok((Event::SequenceStart(..), _))) => Table::List(self.table_list()?),
             // a block literal (`|`) or folded (`>`) scalar is an inline table

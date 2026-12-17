@@ -94,10 +94,10 @@ Point `LOUIS_TABLE_PATH` at a set of tables and translate something:
     │ Total            │ 8     │ 100.0%    │ 0.0%     │ 0.0%     │ 0.0%       │ 0          │
     └──────────────────└───────└───────────└──────────└──────────└────────────└────────────┘
 
-and `query` finds tables by their metadata:
+and `query` finds tables by their metadata, best match first:
 
     $ louis query language:de contraction:full
-    ["[...]/liblouis/tables/de-g2-detailed.ctb", "[...]/liblouis/tables/de-g2.ctb"]
+    ["[...]/liblouis/tables/de-g2.ctb", "[...]/liblouis/tables/de-g2-detailed.ctb"]
 
 Any other command runs the executable `louis-<command>` on the `PATH` with the
 remaining arguments, as git and cargo run their external subcommands, so tools

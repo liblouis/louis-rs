@@ -8,7 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+### Changed
+- `metadata::Index::find` returns the best match first and finds more
+  tables: one for a more general language, such as `de` for
+  `language:de-CH`, and one that says nothing about a key of the query.
+  Case makes no difference, and metadata counts only before a table's
+  first rule.
+
 ### Fixed
+- `locale` in a table's metadata or a query is read as `language` and
+  `region` (#119).
 - A `joinword` is not joined to a following word in computer braille, such
   as a URL, and a `largesign` before one keeps the space in front of it
   (#115).

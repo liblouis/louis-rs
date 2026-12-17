@@ -1,0 +1,132 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* ACCEPTED ADR-0035: Match table metadata by filtering and ranking, without scores
+- Deciders :: CE
+- Date :: [2026-12-17 Thu]
+
+Technical Story: [[https://github.com/liblouis/louis-rs/issues/119][#119]]
+
+** Context and Problem Statement
+
+~louis::metadata::Index::find~ finds tables by their ~#+key: value~
+metadata. It returned the tables that carry every pair of the query
+literally, sorted by path. That misses tables a user would expect:
+
+- ~language:de-CH~ does not find a table for ~de~, nor does
+  ~language:DE~.
+- A table that does not state a key is dropped: ~de-g0.utb~ has no
+  ~dots~, so ~language:de grade:0 dots:6~ does not find it.
+- ~locale~, which is short for ~language~ and ~region~, is a key of its
+  own ([[https://github.com/liblouis/louis-rs/issues/119][#119]]).
+
+Nor is any of the tables found the best one: ~language:de grade:2~ gives
+~de-g2-detailed.ctb~ before ~de-g2.ctb~.
+
+liblouis's ~lou_findTables~ gives every table a score: points for each
+pair that matches, penalties of different sizes for a contradiction, for
+a key the table does not state and for a key the query does not ask for,
+and adjustments for language tags and for tables with many languages. The
+tables with a positive score match. How should louis-rs choose?
+
+** Considered Options
+
+1. Exact matches only, with ~locale~ expanded
+2. liblouis's scores
+3. Filter the tables, then rank them by a list of criteria
+
+** Decision Outcome
+
+Chosen option: 3, as it finds the tables liblouis finds, and each result
+can be explained without adding up points.
+
+*** Reading
+
+- Metadata is read from the header of a table, the comments and empty
+  lines before its first rule.
+- ~locale~ is ~language~ and ~region~, in tables and in queries.
+- A table that states no ~region~ has that of its first ~language~.
+- Case makes no difference.
+
+*** Filtering
+
+A table matches if
+
+- it contradicts none of the query's pairs. ~language~ and ~region~ are
+  language tags in a query and language ranges in a table, matched by the
+  extended filtering of [[https://datatracker.ietf.org/doc/html/rfc4647#section-3.3.2][RFC 4647]]: a table for ~de~ serves ~de-CH~, but a
+  table for ~de-CH~ does not serve ~de~. For any other key, one of the
+  table's values has to be the one asked for.
+- it matches more of the pairs than it says nothing about. So ~de-g0.utb~
+  is found without its ~dots~, but ~language:de grade:9~ does not find
+  the German tables that state no grade.
+
+*** Ranking
+
+The tables that match are compared by these, in order, the fewest first:
+
+| Field       | Meaning                                                      | Decides, for example             |
+|-------------+--------------------------------------------------------------+----------------------------------|
+| ~unstated~  | keys of the query the table says nothing about               |                                  |
+| ~language~  | subtags of the query's languages that the table doesn't name | ~en-GB~ before ~en~              |
+| ~languages~ | languages the table claims                                   | ~akk.utb~ before the collections |
+| ~extra~     | keys the table states that the query does not ask for        | ~de-g2~ before ~de-g2-detailed~  |
+
+Then by path, so that the order does not depend on the file system.
+
+*** Not taken over from liblouis
+
+- *The ~unicode-range~ default.* liblouis adds the width of its
+  characters to every query, as it can be built with 16-bit ones.
+  louis-rs has no such builds. A table's ~unicode-range~ is a key like any
+  other. ~language:ja~ therefore gives ~ja-kantenji-ucs2.utb~ before
+  ~ja-kantenji.utb~; ~unicode-range:ucs4~ in the query asks for the
+  latter.
+- *The order of the query.* liblouis's manual says that earlier pairs
+  weigh more, but its code computes that importance and does not use it.
+
+*** Positive Consequences
+
+- Of the queries in liblouis's YAML tests, 186 different ones name the
+  table they should find (~__assert-match~). All 186 find it; with exact
+  matching, 158 did, and one more only because of its path.
+- For these, the other queries in the tests and some a user might type,
+  258 in all, the best match is the one liblouis's scores give, except
+  for the two Japanese ones above.
+- The YAML harness now runs these queries and checks what they find. It
+  used to load the asserted table without looking for it.
+- No numbers to tune.
+
+*** Negative Consequences
+
+- Tables can still be equal in everything but their path. Only better
+  metadata can tell them apart.
+- A further special case needs a criterion of its own and a place in the
+  order, where a score takes one more term.
+
+** Pros and Cons of the Options
+
+*** Exact matches only, with ~locale~ expanded
+
+- Good, because it is the smallest change
+- Bad, because a query has to name a table's metadata as the table does,
+  which its user would have to look up
+- Bad, because nothing says which of several tables to use
+
+*** liblouis's scores
+
+- Good, because the results are liblouis's by construction
+- Bad, because a result follows from the sizes of the penalties, which
+  nothing documents
+- Bad, because some of it has no purpose here: the ~unicode-range~ default
+  and a second set of penalties for fuzzy matching, which liblouis itself
+  does not use
+
+*** Filter the tables, then rank them by a list of criteria
+
+- Good, because the rule fits in a paragraph
+- Good, because each criterion is needed for a query in the tests or
+  named above
+- Bad, because the results are liblouis's only as far as they were
+  compared
