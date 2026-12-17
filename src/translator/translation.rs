@@ -362,9 +362,10 @@ pub struct Rank {
     /// A forward main-stage `context` rule whose test starts with no literal characters wins
     /// over everything else. liblouis files rules under their leading characters; having
     /// none, these go on a separate list, which it checks after choosing a rule from its
-    /// chains, and the first one that matches overrides that choice (`findForPassRule`).
-    /// An artifact of liblouis's indexing rather than a priority anyone chose, but tables
-    /// depend on it.
+    /// chains, and the first one that matches overrides that choice (`findForPassRule`),
+    /// unless that choice is a `context` rule itself. One ranking cannot follow that
+    /// exception, so it is left out (ADR-0016). An artifact of liblouis's indexing rather
+    /// than a priority anyone chose, but tables depend on it.
     context_no_leading_literal: bool,
     /// A zero-length candidate, e.g. a `context` or `match` rule that only emits an
     /// indicator, is not competing for the same input at all: it consumes nothing and lets

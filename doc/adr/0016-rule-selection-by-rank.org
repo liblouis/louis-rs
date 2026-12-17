@@ -49,7 +49,7 @@ liblouis decides the same questions by the order of its rule chains
   goes into the ordinary chains under that literal, as if it were a
   rule of that length; one without goes on a separate list, which
   ~findForPassRule~ checks after a rule has been chosen, the first
-  match overriding that choice
+  match overriding that choice unless it is itself a ~context~ rule
 - and in every chain the first rule that validates is taken, so a rule
   rejected by its context check hands over to the next one
 
@@ -157,6 +157,8 @@ Modelling that ordering directly removed the need for weight:
 - A forward main-stage ~context~ rule whose test starts with no
   literal ranks above everything (~context_no_leading_literal~), as
   ~findForPassRule~ lets it override the rule chosen from the chains.
+  liblouis does not when that rule is itself a ~context~ rule; see
+  below.
   ~hu-hu-g2~'s ~[%nevelo"z"]$s"lesz"~ thereby beats ~joinword az~.
 - One with a leading literal competes as a rule of that literal's
   length (~Test::leading_literal_len~, a port of ~passFindCharacters~), not by
@@ -183,7 +185,22 @@ depends on how its test is spelled (~$l"z"[…]~ does, ~"z"[…]~ does
 not), which is fragile in liblouis too; raised upstream as
 [[https://github.com/liblouis/liblouis/issues/2189][liblouis#2189]]. Not
 modelled: liblouis skips the override at a position where the previous
-rule did not advance (~posIncremented~).
+rule did not advance (~posIncremented~); louis-rs takes at most one
+rule that consumes nothing per position instead (#107).
+
+Not modelled either [2026-12-17 Wed]: liblouis consults the list of
+~context~ rules without a leading literal only when the rule chosen
+from the chains is not a ~context~ rule. That is no ranking: a
+three-character ~always~ beats a one-character ~context~ rule in the
+chains, a ~context~ rule without a leading literal beats the
+~always~, and the one-character ~context~ rule beats that one. One
+~Rank~ cannot follow it, and picking in two steps would make the
+choice harder to explain for a case that tables can avoid. Tables
+that rely on it are fixed upstream instead: ~th-g0.utb~'s reset
+~context #1=1 #1=0~ competed with ~context #1=1"." @6~ at every dot of
+an ellipsis
+([[https://github.com/liblouis/liblouis/pull/2283][liblouis#2283]],
+#113).
 
 ** Amendment: multi-cell back-translation
 
