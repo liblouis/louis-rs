@@ -11,7 +11,7 @@ behave the same as liblouis, and if it doesn't, that's a bug:
 
 ## How close
 
-Measured at louis-rs `da71abe` against liblouis `f1aacd88` plus the open pull requests
+Measured at louis-rs `0c8287a` against liblouis `f1aacd88` plus the open pull requests
 [#2176](https://github.com/liblouis/liblouis/pull/2176),
 [#2190](https://github.com/liblouis/liblouis/pull/2190),
 [#2194](https://github.com/liblouis/liblouis/pull/2194),
@@ -24,9 +24,9 @@ that tests relying on liblouis's display fallback need. Without #2196 and #2197,
 
 |                                |                |
 |--------------------------------|----------------|
-| Assertions run                 | 2 242 904      |
+| Assertions run                 | 2 245 213      |
 | Pass                           | **99.5%**      |
-| Fail                           | 96 (0.004%)    |
+| Fail                           | 97 (0.004%)    |
 | Expected failure               | 0.5%           |
 | Skipped                        | 2 323          |
 | Tables that compile            | all            |
@@ -120,15 +120,14 @@ counts are the `Failure` lines `check` prints for each file.
 | Spanish grade 2 (`es-g2`), forward    |      20 | Words with foreign spellings lose the ⠐ in front ("newton" gives ⠝⠑⠺⠞⠕⠝, not ⠐⠝⠑⠺⠞⠕⠝): two table rules rely on `$x`, fixed by [liblouis#2259](https://github.com/liblouis/liblouis/pull/2259). |
 | Russian (`ru`), backward              |       9 | Where a sequence of capitals or Latin letters ends, the next indicator comes out as undefined (⠨⠨⠁⠃⠼⠁⠭ gives "AB\\3456/ащ", not "AB1щ"): the negated `context` test that ends the sequence takes the cell after it, a deliberate difference, see [liblouis#2252](https://github.com/liblouis/liblouis/issues/2252). After a comma, Latin mode carries on ([#125](https://github.com/liblouis/louis-rs/issues/125)). One test writes an ASCII space in Unicode braille, fixed by [liblouis#2282](https://github.com/liblouis/liblouis/pull/2282). |
 | German detailed (`de-g0-detailed`, `de-g1-detailed`), backward |  3 each | After a number, ⠠ is read as an apostrophe (⠼⠓⠠⠋⠁⠉⠓ gives "8'fach", not "8fach"). |
-| everything else                       |      61 | 22 files, each with 8 failures or fewer. |
+| everything else                       |      62 | 22 files, each with 8 failures or fewer. |
 
 ## Not yet measured
 
-17 blocks in liblouis's YAML files don't run, because their metadata query doesn't
-find exactly one table, their table doesn't compile in louis-rs, or, in three of
-liblouis's own multipass tests, a `_N` steps back into a bracket. Those tests
-report neither pass nor fail; the list is under "Test suite gaps" in
-[TODO.org](../TODO.org). The `hyphenate`, `hyphenateBraille` and `display` test modes
+9 blocks in liblouis's YAML files don't run, because their table doesn't compile in
+louis-rs; in three of them, liblouis's own multipass tests, a `_N` steps back into a
+bracket. Those tests report neither pass nor fail; the list is under "Test suite gaps"
+in [TODO.org](../TODO.org). The `hyphenate`, `hyphenateBraille` and `display` test modes
 aren't run either; they're counted as skipped.
 
 ---
