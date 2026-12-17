@@ -1,4 +1,19 @@
 //! Find tables by the `#+key: value` metadata they carry, instead of by file name.
+//!
+//! An [`Index`] holds the metadata of the tables on a search path, and [`Index::find`]
+//! answers a [`Query`] with the tables to give to a [`Translator`](crate::Translator):
+//!
+//! ```no_run
+//! use louis::{Direction, Translator, metadata::Index};
+//!
+//! let index = Index::new()?;
+//! let tables = index.find(&"language:de-CH grade:2".parse()?);
+//! let best = tables.first().ok_or("no table found")?;
+//! let translator = Translator::new(&[best], Direction::Forward)?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Building an index reads every file on the search path, so keep it for further queries.
 
 use crate::collections::HashMap;
 use std::{
@@ -230,13 +245,8 @@ impl Index {
     /// those closest in language, then those for the fewest languages, then those with the
     /// fewest keys the query doesn't ask for. Tables equal in all that are sorted by path.
     ///
-    /// ```no_run
-    /// use louis::metadata::Index;
-    ///
-    /// let index = Index::new()?;
-    /// let best = index.find(&"language:de-CH grade:2".parse()?).first().copied();
-    /// # Ok::<(), louis::metadata::MetadataError>(())
-    /// ```
+    /// The paths are absolute, also for a relative search path, so that
+    /// [`Translator::new`](crate::Translator::new) finds the tables by them.
     pub fn find(&self, query: &Query) -> Vec<&Path> {
         let query: Vec<_> = query.0.iter().flat_map(|(k, v)| normalize(k, v)).collect();
         let mut found: Vec<_> = self
@@ -253,7 +263,9 @@ impl Index {
     fn build(search_path: &SearchPath) -> Result<Self, MetadataError> {
         let mut tables = Vec::new();
         for dir in search_path.iter() {
-            for entry in fs::read_dir(dir)? {
+            // a table is looked up on the search path, where a relative path that has the
+            // directory in it already would be looked for in `dir/dir`
+            for entry in fs::read_dir(std::path::absolute(dir)?)? {
                 let path = entry?.path();
                 // a directory, for one, can't be read
                 if let Ok(content) = fs::read(&path) {
@@ -299,6 +311,19 @@ mod tests {
         let found = index.find(&"language:de grade:2".parse().unwrap());
         assert_eq!(found, [dir.join("a.utb"), dir.join("b.utb")]);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_table_found_on_a_relative_search_path_loads() {
+        let dir = PathBuf::from(format!("target/louis-metadata-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.utb"), "#+language: de\nlowercase a 1\n").unwrap();
+        let index = Index::with_search_path([&dir]).unwrap();
+        let found = index.find(&"language:de".parse().unwrap());
+        let translator =
+            crate::Translator::with_search_path(&found, crate::Direction::Forward, [&dir]);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(translator.unwrap().translate("a"), "⠁");
     }
 
     #[test]

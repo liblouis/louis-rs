@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   first rule.
 
 ### Fixed
+- `metadata::Index::find` returns absolute paths. With a relative search
+  path, `Translator::new` did not find the tables it returned.
 - `locale` in a table's metadata or a query is read as `language` and
   `region` (#119).
 - A `joinword` is not joined to a following word in computer braille, such
