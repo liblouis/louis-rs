@@ -192,6 +192,18 @@ failures in liblouis's ru, uk and bel tests come from this.
 takes no cell, depending on which reading of `!` liblouis settles on
 ([liblouis#2252](https://github.com/liblouis/liblouis/issues/2252)).
 
+## No search test `/`
+
+In a multipass, `correct` or `context` test, liblouis's `/` searches the rest of the
+input for the tests that follow it. louis-rs does not implement it. The manual gives
+it two sentences and no example, so it leaves open how far the search reaches and
+which tests may follow; in liblouis, a `` ` ``, `~` or another `/` after it makes
+translation hang ([liblouis#2280](https://github.com/liblouis/liblouis/issues/2280)).
+
+**Migration path:** not needed for the corpus: no table or test in liblouis uses it.
+A table with one fails to load with `invalid multipass operand: invalid test`,
+naming the line.
+
 ## No `maxOutputLength`
 
 liblouis writes into an output buffer the caller provides, and stops when it is full,
