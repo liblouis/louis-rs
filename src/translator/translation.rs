@@ -359,21 +359,22 @@ impl HasPrecedence for AnchoredRule {
 /// them all and puts them in order, lowest first, rather than picking one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Rank {
-    /// A forward main-stage `context` rule whose test starts with no literal characters wins
-    /// over everything else. liblouis files rules under their leading characters; having
-    /// none, these go on a separate list, which it checks after choosing a rule from its
-    /// chains, and the first one that matches overrides that choice (`findForPassRule`),
-    /// unless that choice is a `context` rule itself. One ranking cannot follow that
-    /// exception, so it is left out (ADR-0016). An artifact of liblouis's indexing rather
-    /// than a priority anyone chose, but tables depend on it.
+    /// A main-stage `context` rule whose test starts with no literal wins over everything
+    /// else. liblouis files rules under their leading characters; having none, these go on a
+    /// separate list. Forward, it checks that list after choosing a rule from the chains, and
+    /// the first one that matches overrides that choice (`findForPassRule`), unless that
+    /// choice is a `context` rule itself. One ranking cannot follow that exception, so it is
+    /// left out (ADR-0016). Backward, the list is checked before the chains
+    /// (`passSelectRule` in `backTranslateString`), so the rule wins outright. An artifact of
+    /// liblouis's indexing rather than a priority anyone chose, but tables depend on it.
     context_no_leading_literal: bool,
     /// A zero-length candidate, e.g. a `context` or `match` rule that only emits an
     /// indicator, is not competing for the same input at all: it consumes nothing and lets
     /// the next iteration pick the rule that does. Ranking it by characters consumed would
     /// mean it could never win, so it goes ahead of every consuming candidate instead.
     zero_length: bool,
-    /// Characters consumed: a longer match always beats a shorter one. For a forward
-    /// `context` rule, the characters liblouis files it under (`Test::leading_literal_len`).
+    /// Characters consumed: a longer match always beats a shorter one. For a `context`
+    /// rule, the literal liblouis files it under (`Test::leading_literal_len`).
     length: usize,
     /// Pass and `correct` rules: how many characters of the test are spelled out literally
     /// rather than given by a class, so `@123` beats `$a` on the same cell. liblouis sorts
@@ -501,9 +502,11 @@ impl ResolvedTranslation {
         };
         // A main-stage `context` rule with literal characters is in liblouis's rule chain
         // under those characters, and competes by their number, not by what it consumes.
-        // Forward only: backward, liblouis chooses rules its own way (`back_selectRule`).
-        let leading_literal_len = match (direction, self.stage, self.rule()) {
-            (Direction::Forward, TranslationStage::Main, Some(Rule::Context { test, .. })) => {
+        // Backward, liblouis files the rule in the chains under its leading cells, and a rule
+        // without a leading literal is tried before the chains (`back_passDoTest` in
+        // `passSelectRule`), see `context_no_leading_literal`.
+        let leading_literal_len = match (self.stage, self.rule()) {
+            (TranslationStage::Main, Some(Rule::Context { test, .. })) => {
                 Some(test.leading_literal_len())
             }
             _ => None,
@@ -692,6 +695,35 @@ mod tests {
         assert_eq!(best(&context, "⠨⠁"), 1);
         // on one cell, a character definition is still only the fallback
         assert_eq!(best(&[("letter a 1", "a"), ("postpunc ; 1", ";")], "⠁"), 1);
+    }
+
+    #[test]
+    fn backward_context_without_leading_literal_comes_first() {
+        use crate::parser::RuleParser;
+        let best = |sources: &[(&str, &str)]| {
+            let rules: Vec<_> = sources
+                .iter()
+                .map(|(s, _)| AnchoredRule::from(RuleParser::new(s).rule().unwrap()))
+                .collect();
+            crate::parser::in_definition_order(&rules)
+                .into_iter()
+                .zip(sources)
+                .map(|(r, (_, out))| {
+                    ResolvedTranslation::new("⠂", out, 1, TranslationStage::Main, r)
+                })
+                .max_by_key(|t| t.rank(Direction::Backward))
+                .unwrap()
+                .origin()
+                .unwrap()
+                .definition_order()
+        };
+        // liblouis tries a backward context rule without leading cells before the chains
+        let reset = ("nofor context !#5=0[!%class] *#5=0", ",");
+        let partword = ("nofor partword ,\\s 2", ", ");
+        assert_eq!(best(&[reset, partword]), 0);
+        // a context rule with a leading literal is in the chains, and writes fewer chars
+        let literal = ("nofor context !#5=0@2 \"x\"", "x");
+        assert_eq!(best(&[literal, partword]), 1);
     }
 
     #[test]

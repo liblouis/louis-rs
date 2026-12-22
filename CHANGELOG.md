@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   first rule.
 
 ### Fixed
+- Back-translation: a `context` rule without leading cells is tried before the
+  rules of the chains, and a negated class `[!%class]` in its test matches a
+  cell without taking it, as in liblouis (#125).
 - `metadata::Index::find` returns absolute paths. With a relative search
   path, `Translator::new` did not find the tables it returned.
 - `locale` in a table's metadata or a query is read as `language` and

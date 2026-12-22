@@ -21,12 +21,15 @@ use crate::translator::{CompileError, CompileErrorKind, ResolvedTranslation, Tra
 impl Regexp {
     /// The body and the look-ahead, which is matched but never consumed, see [`Test`]. The
     /// look-behind is a program of its own, see [`ContextRegexp`].
+    ///
+    /// `cells`: the test reads braille cells, see [`Regexp::from_instruction`].
     fn from_test(
         test: &Test,
         whole_match: bool,
         ctx: &CharacterClasses,
+        cells: bool,
     ) -> Result<Self, CompileErrorKind> {
-        let body = Regexp::from_instructions(test.body(), whole_match, ctx)?;
+        let body = Regexp::from_instructions(test.body(), whole_match, ctx, cells)?;
         let body = if whole_match {
             Regexp::Consume(Box::new(body))
         } else {
@@ -34,7 +37,7 @@ impl Regexp {
         };
         let mut regexp = body;
         if !test.lookahead().is_empty() {
-            let lookahead = Regexp::from_instructions(test.lookahead(), whole_match, ctx)?;
+            let lookahead = Regexp::from_instructions(test.lookahead(), whole_match, ctx, cells)?;
             regexp = Regexp::Concat(Box::new(regexp), Box::new(lookahead));
         }
         Ok(regexp)
@@ -44,22 +47,29 @@ impl Regexp {
         instructions: &[TestInstruction],
         whole_match: bool,
         ctx: &CharacterClasses,
+        cells: bool,
     ) -> Result<Self, CompileErrorKind> {
         let Some((first, rest)) = instructions.split_first() else {
             return Ok(Regexp::Empty);
         };
-        let mut ast = Regexp::from_instruction(first, whole_match, ctx)?;
+        let mut ast = Regexp::from_instruction(first, whole_match, ctx, cells)?;
         for instruction in rest {
-            let other = Regexp::from_instruction(instruction, whole_match, ctx)?;
+            let other = Regexp::from_instruction(instruction, whole_match, ctx, cells)?;
             ast = Regexp::Concat(Box::new(ast), Box::new(other));
         }
         Ok(ast)
     }
 
+    /// `cells`: the test reads braille cells, as in the backward main stage. liblouis checks
+    /// an attribute or class of a cell by moving on only while the cell has it
+    /// (`pass_attributes` in `back_passDoTest`), so a negated one, `[!%class]`, matches a
+    /// cell without consuming it. (Forward the cell is taken before the attributes are
+    /// looked at, so there `!` only negates.) The cell is then left for the rule after.
     fn from_instruction(
         instruction: &TestInstruction,
         whole_match: bool,
         ctx: &CharacterClasses,
+        cells: bool,
     ) -> Result<Self, CompileErrorKind> {
         Ok(match instruction {
             TestInstruction::Variable { var, op, operand } => {
@@ -73,14 +83,26 @@ impl Regexp {
             TestInstruction::Class { name, quantifier } => {
                 Regexp::from_class(name, quantifier, ctx)?
             }
-            TestInstruction::Negate { test } => {
-                Regexp::from_instruction(test, whole_match, ctx)?.negate()
-            }
+            TestInstruction::Negate { test } => match test.as_ref() {
+                TestInstruction::Attributes {
+                    quantifier: None, ..
+                }
+                | TestInstruction::Class {
+                    quantifier: None, ..
+                } if cells => Regexp::NotFollowedBy(Box::new(Regexp::from_instruction(
+                    test,
+                    whole_match,
+                    ctx,
+                    cells,
+                )?)),
+                _ => Regexp::from_instruction(test, whole_match, ctx, cells)?.negate(),
+            },
             TestInstruction::Replace { tests } => {
                 let regexp = Regexp::Capture(Box::new(Regexp::from_instructions(
                     tests,
                     whole_match,
                     ctx,
+                    cells,
                 )?));
                 if whole_match {
                     regexp
@@ -307,14 +329,21 @@ impl ContextPatternsBuilder {
             // a display table is a plain character mapping, it has no context rules
             (TranslationStage::Display, _) => unreachable!(),
         };
-        let main = Regexp::from_test(&test, action.consumes_whole_match(), character_classes)
-            .map_err(|e| e.at(origin))?
-            .compile_with_payload(translation);
+        let cells = direction == Direction::Backward && stage == TranslationStage::Main;
+        let main = Regexp::from_test(
+            &test,
+            action.consumes_whole_match(),
+            character_classes,
+            cells,
+        )
+        .map_err(|e| e.at(origin))?
+        .compile_with_payload(translation);
         let lookbehind = if test.lookbehind().is_empty() {
             None
         } else {
-            let lookbehind = Regexp::from_instructions(test.lookbehind(), false, character_classes)
-                .map_err(|e| e.at(origin))?;
+            let lookbehind =
+                Regexp::from_instructions(test.lookbehind(), false, character_classes, cells)
+                    .map_err(|e| e.at(origin))?;
             Some(lookbehind.reverse().compile())
         };
         self.regexps.push(ContextRegexp { lookbehind, main });
@@ -421,12 +450,42 @@ mod tests {
         let tests = test::Parser::new("\"abc\"").tests().unwrap();
         let stage = TranslationStage::Main;
         let ctx = CharacterClasses::default();
-        let re = Regexp::from_test(&tests, true, &ctx).unwrap().compile();
+        let re = Regexp::from_test(&tests, true, &ctx, false)
+            .unwrap()
+            .compile();
         assert_eq!(
             re.find("abc", &env).unwrap(),
             ResolvedTranslation::new("", "", 3, stage, None).with_length(3)
         );
         assert_eq!(re.find("def", &env), None);
+    }
+
+    #[test]
+    fn backward_negated_class_takes_no_cell() {
+        // A `context` rule test reading braille cells: liblouis moves on only while the
+        // cell has the attribute (`pass_attributes` in `back_passDoTest`), so a negated
+        // class test matches a cell without consuming it and `*` copies nothing.
+        // `ru-litbrl.ctb` ends a mode this way before a comma, which the rule after the
+        // context rule then writes.
+        let env = Environment::new();
+        let ctx = context(CharacterClass::Letter, &['⠁', '⠃']);
+        let tests = test::Parser::new("[!$l]").tests().unwrap();
+        let matched = Regexp::from_test(&tests, true, &ctx, true)
+            .unwrap()
+            .compile()
+            .find("⠂", &env)
+            .unwrap();
+        assert_eq!(matched.length(), 0);
+        assert_eq!(matched.output(), "");
+        let re = Regexp::from_test(&tests, true, &ctx, true)
+            .unwrap()
+            .compile();
+        assert!(!re.is_match("⠁", &env));
+        // forward the cell is taken before the attributes are looked at
+        let re = Regexp::from_test(&tests, true, &ctx, false)
+            .unwrap()
+            .compile();
+        assert_eq!(re.find("⠂", &env).unwrap().length(), 1);
     }
 
     #[test]
@@ -441,7 +500,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("1", &env).unwrap(),
@@ -464,7 +523,9 @@ mod tests {
         let ctx = context(CharacterClass::Letter, &['b', 'g', 'i']);
         let matches = |test: &str, input: &str| {
             let tests = test::Parser::new(test).tests().unwrap();
-            let re = Regexp::from_test(&tests, true, &ctx).unwrap().compile();
+            let re = Regexp::from_test(&tests, true, &ctx, false)
+                .unwrap()
+                .compile();
             re.is_match(input, &env)
         };
         // the repetition takes the "g", so none is left for the test after it
@@ -486,7 +547,9 @@ mod tests {
         let tests = test::Parser::new("$a").tests().unwrap();
         let stage = TranslationStage::Main;
         let ctx = CharacterClasses::default();
-        let re = Regexp::from_test(&tests, true, &ctx).unwrap().compile();
+        let re = Regexp::from_test(&tests, true, &ctx, false)
+            .unwrap()
+            .compile();
         assert_eq!(
             re.find("x", &env).unwrap(),
             ResolvedTranslation::new("", "", 1, stage, None).with_length(1)
@@ -506,7 +569,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("A", &env).unwrap(),
@@ -544,7 +607,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("%", &env).unwrap(),
@@ -573,7 +636,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a", &env).unwrap(),
@@ -602,7 +665,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("abc", &env).unwrap(),
@@ -633,7 +696,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a", &env).unwrap(),
@@ -670,7 +733,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a1b", &env).unwrap(),
@@ -705,7 +768,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(
             re.find("a1b", &env).unwrap(),
@@ -752,7 +815,7 @@ mod tests {
             &[],
             None,
         ));
-        let regexp = Regexp::from_test(&tests, true, &ctx).unwrap();
+        let regexp = Regexp::from_test(&tests, true, &ctx, false).unwrap();
         let re = regexp.compile_with_payload(translation);
         assert_eq!(re.find("a1b", &env), None);
         assert_eq!(re.find("a22b", &env), None);
