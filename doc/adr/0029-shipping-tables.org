@@ -237,8 +237,12 @@ semver; its README says so.
 
 *** Not covered
 
-- Python :: louis-py takes a search path, so a package with the tables as
-  files serves it, without any of the above.
+- Python :: louis-py compiles ~louis-rs~ into its wheel, so it can turn on
+  the ~tables~ feature and offer the bundled tables in Python. As a wheel
+  is built already, louis-py decides that for all its users, with the
+  size and the licences that come with it. A package with the tables as
+  files is the alternative, as louis-py also takes a search path. Which
+  of the two is up to louis-py.
 - The C API ([[file:0023-c-api.org][ADR-0023]]) :: a callback that serves as a provider can be added
   when an application asks for it.
 - Braille ASCII :: which character stands for which cell in a BRF file is
