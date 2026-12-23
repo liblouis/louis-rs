@@ -9,3 +9,11 @@ updates:
     groups:
       cargo:
         update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    # one PR for all actions, major versions too
+    groups:
+      github-actions:
+        patterns: ["*"]
