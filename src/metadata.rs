@@ -327,9 +327,43 @@ impl Table {
     }
 }
 
-/// The metadata of the tables on the search path, to find tables by.
+/// The metadata of a set of tables, such as those on the search path, to find tables by.
 #[derive(Debug, Clone)]
 pub struct Index(Vec<Table>);
+
+/// An index of any tables, for example those of a [`TableProvider`]. Tables without a
+/// `#+key: value` line are left out: no query finds them, and they are mostly for other
+/// tables to include.
+///
+/// ```
+/// use std::path::Path;
+/// use louis::{TableProvider, metadata::{Index, Table}};
+///
+/// struct MyTables;
+///
+/// impl TableProvider for MyTables {
+///     fn table(&self, name: &str) -> Option<String> {
+///         match name {
+///             "de.utb" => Some("#+language: de\n".into()),
+///             "fr.utb" => Some("#+language: fr\n".into()),
+///             _ => None,
+///         }
+///     }
+/// }
+///
+/// let index = ["de.utb", "fr.utb"]
+///     .iter()
+///     .map(|name| Table::with_provider(name, &MyTables))
+///     .collect::<Result<Index, _>>()?;
+/// assert_eq!(index.find(&"language:fr".parse()?), [Path::new("fr.utb")]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+impl FromIterator<Table> for Index {
+    fn from_iter<I: IntoIterator<Item = Table>>(tables: I) -> Self {
+        let is_matched = |table: &Table| !table.metadata.is_empty();
+        Self(tables.into_iter().filter(is_matched).collect())
+    }
+}
 
 impl Index {
     /// Index the tables in the `LOUIS_TABLE_PATH` search path. Use [`Self::with_search_path`]
@@ -373,14 +407,9 @@ impl Index {
     #[cfg(feature = "tables")]
     pub fn bundled() -> Self {
         let headers = louis_tables::headers().iter();
-        Self::from_tables(headers.map(|(name, header)| Table::parse(name.into(), header)))
-    }
-
-    /// Only tables with metadata to match are in the index. Those with only `#-` lines are
-    /// mostly for other tables to include.
-    fn from_tables(tables: impl IntoIterator<Item = Table>) -> Self {
-        let is_matched = |table: &Table| !table.metadata.is_empty();
-        Self(tables.into_iter().filter(is_matched).collect())
+        headers
+            .map(|(name, header)| Table::parse(name.into(), header))
+            .collect()
     }
 
     /// All tables in the index, in no particular order: those with at least one `#+key: value`
@@ -438,7 +467,7 @@ impl Index {
                 }
             }
         }
-        Ok(Self::from_tables(tables))
+        Ok(tables.into_iter().collect())
     }
 }
 
@@ -455,7 +484,7 @@ mod tests {
                 .collect();
             Table::parse(name.into(), &header)
         });
-        Index::from_tables(tables)
+        Index::from_iter(tables)
             .find(&query.parse().unwrap())
             .into_iter()
             .map(|path| path.display().to_string())
@@ -524,7 +553,7 @@ mod tests {
         assert!(!matches("language:fr"));
         assert!(!matches("license:x"));
         let only_for_people = Table::parse("b".into(), "#-display-name: b\n");
-        let index = Index::from_tables([table, only_for_people]);
+        let index = Index::from_iter([table, only_for_people]);
         let paths: Vec<_> = index.tables().map(Table::path).collect();
         assert_eq!(paths, [Path::new("a")]);
     }

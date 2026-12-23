@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `display-name`, and `matches` says whether a query finds it. It is read
   from a single table with `Table::new`, `with_search_path` or
   `with_provider`, and `metadata::Index::tables` lists all tables of an
-  index (#128).
+  index (#128). An `Index` can be collected from any `Table`s, such as those
+  of a `TableProvider` (#61).
 - The `louis` command comes with the liblouis tables. It uses them if
   `LOUIS_TABLE_PATH` is not set, after the current directory, so it works
   right after `cargo install louis-cli`. `louis check` still takes all
