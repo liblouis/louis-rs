@@ -45,6 +45,9 @@ can be explained without adding up points.
 
 - Metadata is read from the header of a table, the comments and empty
   lines before its first rule.
+- Queries are matched against the ~#+~ lines only. The ~#-~ lines, such as
+  ~#-display-name~, are for people: ~metadata::Table~ returns their values,
+  but no query finds a table by them.
 - ~locale~ is ~language~ and ~region~, in tables and in queries.
 - A table that states no ~region~ has that of its first ~language~.
 - Case makes no difference.

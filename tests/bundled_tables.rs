@@ -59,6 +59,16 @@ fn the_index_finds_what_an_index_of_the_files_finds() {
 }
 
 #[test]
+fn every_table_in_the_index_has_a_display_name() {
+    let index = Index::bundled();
+    assert!(index.tables().count() > 200);
+    for table in index.tables() {
+        let path = table.path().display();
+        assert!(table.values("display-name").next().is_some(), "{path}");
+    }
+}
+
+#[test]
 fn a_braille_encoding_loads() {
     let encoding = BrailleEncoding::with_provider("en-us-brf.dis", &BundledTables).unwrap();
     assert_eq!(encoding.encoder().encode("⠮"), "!");

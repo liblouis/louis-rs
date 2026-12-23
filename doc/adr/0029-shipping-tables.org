@@ -211,8 +211,8 @@ semver; its README says so.
   header of each table, unparsed, so that building the index
   decompresses nothing. ~louis::metadata~ parses them, as it does those of
   a file ([[file:0035-metadata-matching.org][ADR-0035]]). The ~#-~ lines hold what is not matched by a query,
-  such as the name to display in a list of tables; ~louis::metadata~ does
-  not read them yet ([[https://github.com/liblouis/louis-rs/issues/128][issue #128]]).
+  such as the name to display in a list of tables
+  ([[https://github.com/liblouis/louis-rs/issues/128][issue #128]]).
 - Checks :: a test compiles every bundled ~.ctb~, ~.utb~ and ~.tbl~ in both
   directions, as ~louis check-table~ does. Tables that need a fix still open in liblouis are listed as known
   failures: ~it-it-comp6.utb~ (liblouis#2196), ~th-g2.ctb~ (liblouis#2197)

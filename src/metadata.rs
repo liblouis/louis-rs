@@ -15,8 +15,15 @@
 //! ```
 //!
 //! Building an index reads every file on the search path, so keep it for further queries.
+//!
+//! [`Index::tables`] lists the tables, for example for a user to pick from, and a [`Table`]
+//! gives the metadata of a single one.
 
 use crate::collections::HashMap;
+use crate::{
+    Error, TableError,
+    table_provider::{TableProvider, TableSource},
+};
 use std::{
     fmt, fs,
     path::{Path, PathBuf},
@@ -61,6 +68,12 @@ impl FromStr for Query {
     }
 }
 
+impl Query {
+    fn normalized(&self) -> Vec<(String, String)> {
+        self.0.iter().flat_map(|(k, v)| normalize(k, v)).collect()
+    }
+}
+
 impl FromIterator<(String, String)> for Query {
     fn from_iter<I: IntoIterator<Item = (String, String)>>(pairs: I) -> Self {
         Self(pairs.into_iter().collect())
@@ -77,10 +90,10 @@ impl fmt::Display for Query {
     }
 }
 
-/// The pairs in lowercase, as case makes no difference, and `locale` as the `language` and
-/// `region` it is short for.
+/// The pair with its key in lowercase, as case makes no difference, and `locale` as the
+/// `language` and `region` it is short for.
 fn normalize(key: &str, value: &str) -> Vec<(String, String)> {
-    let (key, value) = (key.to_lowercase(), value.to_lowercase());
+    let (key, value) = (key.to_lowercase(), value.to_string());
     if key == "locale" {
         vec![("language".into(), value.clone()), ("region".into(), value)]
     } else {
@@ -91,7 +104,7 @@ fn normalize(key: &str, value: &str) -> Vec<(String, String)> {
 /// How far the language tag `tag` of a query is from the language range `range` of a
 /// table, or `None` if the range doesn't cover it: the number of subtags only the tag has.
 /// So `de` covers `de` (0) and `de-CH` (1), but `de-CH` doesn't cover `de`, and `*` covers
-/// every language.
+/// every language. Case makes no difference.
 ///
 /// This is the extended filtering of [RFC 4647, section 3.3.2][rfc].
 ///
@@ -101,13 +114,13 @@ fn language_distance(range: &str, tag: &str) -> Option<usize> {
     let (language, wanted) = (range.next()?, tag.next()?);
     let mut distance = match language {
         "*" => 1,
-        _ if language == wanted => 0,
+        _ if language.eq_ignore_ascii_case(wanted) => 0,
         _ => return None,
     };
     for subtag in range {
         loop {
             match tag.next()? {
-                t if t == subtag => break,
+                t if t.eq_ignore_ascii_case(subtag) => break,
                 // a singleton such as the `x` of `de-x-foo` starts an extension, which a
                 // range has to name
                 t if t.len() == 1 => return None,
@@ -118,11 +131,33 @@ fn language_distance(range: &str, tag: &str) -> Option<usize> {
     Some(distance + tag.count())
 }
 
-/// The metadata of a table: the values of each key, which may be given more than once
+/// The metadata of a table, the `#+key: value` and `#-key: value` lines in its header.
+///
+/// ```
+/// use louis::{TableProvider, metadata::{Query, Table}};
+///
+/// struct MyTables;
+///
+/// impl TableProvider for MyTables {
+///     fn table(&self, _: &str) -> Option<String> {
+///         Some("#-display-name: German contracted braille\n#+language: de\n".into())
+///     }
+/// }
+///
+/// let table = Table::with_provider("de-g2.ctb", &MyTables)?;
+/// assert_eq!(table.values("display-name").next(), Some("German contracted braille"));
+/// // is it for Swiss German?
+/// let query: Query = "language:de-CH".parse()?;
+/// assert!(table.matches(&query));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone)]
-struct Table {
+pub struct Table {
     path: PathBuf,
+    /// The values of each key in the `#+` lines, which queries are matched against
     metadata: HashMap<String, Vec<String>>,
+    /// The values of each key in the `#-` lines, which are only for people to read
+    descriptions: HashMap<String, Vec<String>>,
 }
 
 /// How well a table matches a query. The smallest is the best match; the fields are
@@ -141,35 +176,119 @@ struct Distance {
 }
 
 impl Table {
+    /// Read the metadata of `table`, looked up in the `LOUIS_TABLE_PATH` search path. The
+    /// tables it includes are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Table`] if the table cannot be found or read. A table without metadata is not
+    /// an error.
+    pub fn new(table: impl AsRef<Path>) -> Result<Self, Error> {
+        Self::read(table.as_ref(), &SearchPath::new_or("LOUIS_TABLE_PATH", "."))
+    }
+
+    /// Like [`Self::new`], but looking the table up in `search_path` instead.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::new`].
+    pub fn with_search_path(
+        table: impl AsRef<Path>,
+        search_path: impl IntoIterator<Item = impl Into<PathBuf>>,
+    ) -> Result<Self, Error> {
+        let search_path: Vec<PathBuf> = search_path.into_iter().map(Into::into).collect();
+        Self::read(table.as_ref(), &SearchPath::from(search_path))
+    }
+
+    /// Like [`Self::new`], but getting the text of the table from `provider`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::new`].
+    pub fn with_provider(
+        table: impl AsRef<Path>,
+        provider: &impl TableProvider,
+    ) -> Result<Self, Error> {
+        Self::read(table.as_ref(), provider)
+    }
+
+    fn read(table: &Path, source: &impl TableSource) -> Result<Self, Error> {
+        let (path, text) = source
+            .read(table)
+            .ok_or_else(|| Error::Table(vec![TableError::NotFound(table.into())]))?;
+        let text =
+            text.map_err(|error| Error::Table(vec![TableError::NotReadable { path, error }]))?;
+        Ok(Self::parse(table.into(), &text))
+    }
+
     /// Read the metadata in the header of a table, the comments and empty lines before its
-    /// first rule. `None` if there is none.
-    fn new(path: PathBuf, content: &str) -> Option<Self> {
-        let mut metadata: HashMap<String, Vec<String>> = HashMap::default();
+    /// first rule.
+    fn parse(path: PathBuf, content: &str) -> Self {
+        let mut table = Self {
+            path,
+            metadata: HashMap::default(),
+            descriptions: HashMap::default(),
+        };
+        let is_valid = |c: char| c.is_ascii_alphanumeric() || "-._".contains(c);
         for line in content
             .lines()
             .take_while(|line| line.starts_with('#') || line.trim().is_empty())
         {
-            let Some((key, value)) = line.strip_prefix("#+").and_then(|l| l.split_once(':')) else {
+            let (is_matched, pair) = match (line.strip_prefix("#+"), line.strip_prefix("#-")) {
+                (Some(pair), _) => (true, pair),
+                (_, Some(pair)) => (false, pair),
+                _ => continue,
+            };
+            let Some((key, value)) = pair.split_once(':') else {
                 continue;
             };
             let (key, value) = (key.trim(), value.trim());
-            let is_valid = |c: char| c.is_ascii_alphanumeric() || "-._".contains(c);
-            if !key.is_empty()
-                && !value.is_empty()
-                && key.chars().all(is_valid)
-                && value.chars().all(|c| is_valid(c) || c == '*')
-            {
+            if key.is_empty() || value.is_empty() || !key.chars().all(is_valid) {
+                continue;
+            }
+            if !is_matched {
+                let values = table.descriptions.entry(key.to_lowercase()).or_default();
+                values.push(value.to_string());
+            } else if value.chars().all(|c| is_valid(c) || c == '*') {
                 for (key, value) in normalize(key, value) {
-                    metadata.entry(key).or_default().push(value);
+                    table.metadata.entry(key).or_default().push(value);
                 }
             }
         }
-        (!metadata.is_empty()).then_some(Self { path, metadata })
+        table
     }
 
-    /// The values of `key`. A table that states no region is for the region its first
-    /// language names.
-    fn values(&self, key: &str) -> Option<&[String]> {
+    /// The path to load the table by: from an [`Index`] as [`Index::find`] returns it,
+    /// otherwise as it was given.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The values the table states for `key`, as they are written and in their order. There
+    /// are several if it repeats the key, such as `language` in a table for many languages,
+    /// and none if it does not state it. Case makes no difference in `key`.
+    ///
+    /// The keys that queries are matched against, such as `language` and `grade`, are in
+    /// `#+` lines, and those for people to read, such as `display-name` and `author`, in `#-`
+    /// lines. `locale` is short for `language` and `region` and is found under these.
+    pub fn values(&self, key: &str) -> impl Iterator<Item = &str> {
+        let key = key.to_lowercase();
+        let values = [self.metadata.get(&key), self.descriptions.get(&key)];
+        values.into_iter().flatten().flatten().map(String::as_str)
+    }
+
+    /// Whether [`Index::find`] would find the table by `query`.
+    ///
+    /// A table that does not state a key does not contradict it either. So a table without a
+    /// `language` doesn't match `language:de`, but [`Self::values`] tells it from one for
+    /// another language.
+    pub fn matches(&self, query: &Query) -> bool {
+        self.distance(&query.normalized()).is_some()
+    }
+
+    /// The values of `key` to match a query against. A table that states no region is for the
+    /// region its first language names.
+    fn matched_values(&self, key: &str) -> Option<&[String]> {
         match (self.metadata.get(key), key) {
             (Some(values), _) => Some(values),
             (None, "region") => self.metadata.get("language").map(|l| &l[..1]),
@@ -182,7 +301,7 @@ impl Table {
     fn distance(&self, query: &[(String, String)]) -> Option<Distance> {
         let (mut unstated, mut language) = (0, 0);
         for (key, wanted) in query {
-            match self.values(key) {
+            match self.matched_values(key) {
                 None => unstated += 1,
                 Some(ranges) if key == "language" || key == "region" => {
                     language += ranges
@@ -190,7 +309,7 @@ impl Table {
                         .filter_map(|range| language_distance(range, wanted))
                         .min()?;
                 }
-                Some(values) if values.contains(wanted) => {}
+                Some(values) if values.iter().any(|v| v.eq_ignore_ascii_case(wanted)) => {}
                 Some(_) => return None,
             }
         }
@@ -253,12 +372,31 @@ impl Index {
     /// ```
     #[cfg(feature = "tables")]
     pub fn bundled() -> Self {
-        let tables = louis_tables::headers().iter();
-        Self(
-            tables
-                .filter_map(|(name, header)| Table::new(name.into(), header))
-                .collect(),
-        )
+        let headers = louis_tables::headers().iter();
+        Self::from_tables(headers.map(|(name, header)| Table::parse(name.into(), header)))
+    }
+
+    /// Only tables with metadata to match are in the index. Those with only `#-` lines are
+    /// mostly for other tables to include.
+    fn from_tables(tables: impl IntoIterator<Item = Table>) -> Self {
+        let is_matched = |table: &Table| !table.metadata.is_empty();
+        Self(tables.into_iter().filter(is_matched).collect())
+    }
+
+    /// All tables in the index, in no particular order: those with at least one `#+key: value`
+    /// line, like liblouis's `lou_listTables`.
+    ///
+    /// ```no_run
+    /// use louis::metadata::Index;
+    ///
+    /// for table in Index::new()?.tables() {
+    ///     let name = table.values("display-name").next().unwrap_or("unnamed");
+    ///     println!("{name}: {}", table.path().display());
+    /// }
+    /// # Ok::<(), louis::metadata::MetadataError>(())
+    /// ```
+    pub fn tables(&self) -> impl Iterator<Item = &Table> {
+        self.0.iter()
     }
 
     /// The tables matching the query, best match first, like liblouis's `lou_findTables`.
@@ -275,7 +413,7 @@ impl Index {
     /// The paths of files are absolute, also for a relative search path, so that
     /// [`Translator::new`](crate::Translator::new) finds the tables by them.
     pub fn find(&self, query: &Query) -> Vec<&Path> {
-        let query: Vec<_> = query.0.iter().flat_map(|(k, v)| normalize(k, v)).collect();
+        let query = query.normalized();
         let mut found: Vec<_> = self
             .0
             .iter()
@@ -296,11 +434,11 @@ impl Index {
                 let path = entry?.path();
                 // a directory, for one, can't be read
                 if let Ok(content) = fs::read(&path) {
-                    tables.extend(Table::new(path, &String::from_utf8_lossy(&content)));
+                    tables.push(Table::parse(path, &String::from_utf8_lossy(&content)));
                 }
             }
         }
-        Ok(Self(tables))
+        Ok(Self::from_tables(tables))
     }
 }
 
@@ -310,17 +448,14 @@ mod tests {
 
     /// The names of the tables `query` finds among `tables`, given as name and metadata
     fn find(tables: &[(&str, &str)], query: &str) -> Vec<String> {
-        let tables = tables
-            .iter()
-            .filter_map(|(name, metadata)| {
-                let header: String = metadata
-                    .split_whitespace()
-                    .map(|pair| format!("#+{pair}\n"))
-                    .collect();
-                Table::new(name.into(), &header)
-            })
-            .collect();
-        Index(tables)
+        let tables = tables.iter().map(|(name, metadata)| {
+            let header: String = metadata
+                .split_whitespace()
+                .map(|pair| format!("#+{pair}\n"))
+                .collect();
+            Table::parse(name.into(), &header)
+        });
+        Index::from_tables(tables)
             .find(&query.parse().unwrap())
             .into_iter()
             .map(|path| path.display().to_string())
@@ -363,9 +498,52 @@ mod tests {
 
     #[test]
     fn metadata_after_the_first_rule_is_none() {
-        let table = Table::new("a".into(), "#+language: de\nspace \\s 0\n#+grade: 2\n").unwrap();
-        assert_eq!(table.values("grade"), None);
-        assert!(Table::new("a".into(), "space \\s 0\n#+grade: 2\n").is_none());
+        let table = Table::parse("a".into(), "#+language: de\nspace \\s 0\n#+grade: 2\n");
+        assert_eq!(table.values("grade").count(), 0);
+        assert_eq!(table.values("language").count(), 1);
+    }
+
+    #[test]
+    fn values_are_as_written() {
+        let header = "#-Display-Name: Swiss German: grade 2 (ß)\n#-author: A\n#-author: B\n\
+                      # a comment: no metadata\n#+locale: de-CH\n#+language: gsw\n";
+        let table = Table::parse("a".into(), header);
+        let values = |key| table.values(key).collect::<Vec<_>>();
+        assert_eq!(values("display-name"), ["Swiss German: grade 2 (ß)"]);
+        assert_eq!(values("author"), ["A", "B"]);
+        assert_eq!(values("LANGUAGE"), ["de-CH", "gsw"]);
+        assert_eq!(values("region"), ["de-CH"]);
+        assert!(values("grade").is_empty());
+    }
+
+    #[test]
+    fn a_query_does_not_match_the_lines_for_people() {
+        let table = Table::parse("a".into(), "#+language: de\n#-license: x\n");
+        let matches = |query: &str| table.matches(&query.parse().unwrap());
+        assert!(matches("language:de-CH"));
+        assert!(!matches("language:fr"));
+        assert!(!matches("license:x"));
+        let only_for_people = Table::parse("b".into(), "#-display-name: b\n");
+        let index = Index::from_tables([table, only_for_people]);
+        let paths: Vec<_> = index.tables().map(Table::path).collect();
+        assert_eq!(paths, [Path::new("a")]);
+    }
+
+    #[test]
+    fn a_missing_table_is_an_error_and_one_without_metadata_is_not() {
+        let dir = std::env::temp_dir().join(format!("louis-metadata-one-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.utb"), "space \\s 0\n").unwrap();
+        let table = Table::with_search_path("a.utb", [&dir]);
+        let missing = Table::with_search_path("b.utb", [&dir]);
+        fs::remove_dir_all(&dir).unwrap();
+        let table = table.unwrap();
+        assert_eq!(table.path(), Path::new("a.utb"));
+        assert_eq!(table.values("language").count(), 0);
+        assert!(matches!(
+            missing,
+            Err(Error::Table(errors)) if matches!(errors.as_slice(), [TableError::NotFound(_)])
+        ));
     }
 
     #[test]

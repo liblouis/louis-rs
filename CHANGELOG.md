@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   tables of liblouis 3.40.0, less the `hyph_*.dic`, and in a crate of
   their own, `louis-tables`, as some are LGPL-3.0-or-later. From now on a
   patch release may bring newer tables that translate differently (#61).
+- `metadata::Table` gives the metadata of a table: `values` returns what it
+  states for a key as written, including the `#-` lines such as
+  `display-name`, and `matches` says whether a query finds it. It is read
+  from a single table with `Table::new`, `with_search_path` or
+  `with_provider`, and `metadata::Index::tables` lists all tables of an
+  index (#128).
 - The `louis` command comes with the liblouis tables. It uses them if
   `LOUIS_TABLE_PATH` is not set, after the current directory, so it works
   right after `cargo install louis-cli`. `louis check` still takes all
