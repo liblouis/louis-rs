@@ -244,10 +244,11 @@ risk is the one above: assistant output that reproduces liblouis code.
   ~is-chardefs6.cti~, ~is-chardefs8.cti~, ~pt-pt-g2.ctb~, ~sr-Cyrl.ctb~,
   ~sr-common.cti~, ~sr-cyrletters.cti~, ~sr-g1.ctb~,
   ~sr-latletters.cti~). louis-rs bundles none today. A
-  ~louis-tables~ crate ([[file:0029-shipping-tables.org][ADR-0029]]) would carry their licence; the two
-  crates do not depend on each other. Should the tables move into the
-  louis-rs repository when liblouis is retired, the repository would
-  carry two licences, one for the code and one for the tables.
+  ~louis-tables~ crate ([[file:0029-shipping-tables.org][ADR-0029]]) would carry their licence;
+  ~louis-rs~ depends on it only with the ~tables~ feature on. Should the
+  tables move into the louis-rs repository when liblouis is retired, the
+  repository would carry two licences, one for the code and one for the
+  tables.
 
 ** Decision Drivers
 

@@ -2,9 +2,9 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0029: Ship the liblouis tables as a separate data crate, read through an in-memory table provider
+* PROPOSED ADR-0029: Ship the liblouis tables behind a feature of louis-rs, in a crate of their own
 - Deciders :: CE
-- Date :: [2026-11-27 Fri]
+- Date :: [2026-12-22 Tue]
 
 Technical Story: [[https://github.com/liblouis/louis-rs/issues/61][issue #61]], [[https://github.com/liblouis/louis-rs/pull/10][PR #10]]
 
@@ -13,51 +13,37 @@ Technical Story: [[https://github.com/liblouis/louis-rs/issues/61][issue #61]], 
 louis-rs ships no tables. A caller points ~LOUIS_TABLE_PATH~ or
 ~Translator::with_search_path~ at a liblouis checkout or install
 ([[file:0015-table-lookup.org][ADR-0015]]). That works on a desktop with liblouis installed, and not
-for an application that has to carry its tables with it: iOS and
-Android apps, a single static binary, a Python wheel.
+for an application that has to carry its tables with it, such as a
+mobile app or a single static binary.
 
-Paperback, the first such application, works around it today. It packs
-the tables into its binary, inlines every ~include~ itself and hands the
-result to ~Translator::from_table_source~, which refuses an ~include~.
-That costs it three things: errors point into the concatenated text
-instead of the file and line of the rule, it parses ~include~ lines
-with a parser of its own, and it cannot load the eight tables whose
-~nocross~ rules include a ~.dic~ (Danish grade 2, German grades 1 and 2,
-~en-g3.ctb~).
+Paperback, the first such application, packs the tables into its
+binary, inlines every ~include~ itself and hands the result to
+~Translator::from_table_source~, which refuses an ~include~. That costs it
+three things: errors point into the concatenated text instead of the
+file and line of the rule, it parses ~include~ lines with a parser of its
+own, and it cannot load the tables whose ~nocross~ rules include a ~.dic~
+(Danish grade 2, German grades 1 and 2, ~en-g3.ctb~).
 
 Two questions follow: how louis-rs reads a table that is not a file on
-disk, and whether and how the liblouis tables themselves are
-distributed through crates.io. [[https://github.com/liblouis/louis-rs/issues/61][Issue #61]] asks the related question of
-where the tables live in the long run.
+disk, and how the liblouis tables are distributed through crates.io.
 
-Two plans weigh on both questions:
+liblouis is to be retired in favour of louis-rs. Until then the tables
+are maintained in liblouis; afterwards the tables, the ~.dic~ files and
+the YAML tests continue without the C code.
 
-- liblouis is to be retired in favour of louis-rs. The C code ends; the
-  tables, the ~.dic~ files and the YAML tests in ~tests/braille-specs~
-  continue, either in a repository of their own or in louis-rs. Until
-  then the tables are maintained in liblouis.
-- liblouis means to have tables found by their metadata (~#+key: value~,
-  ~lou_findTable~) rather than by file name. louis-rs has the query side
-  as ~louis::metadata~, which today only indexes files on a search path.
-
-The numbers, for liblouis at ed4d873d (after 3.39.0):
+The numbers, for liblouis at ed4d873d (after 3.39.0) unless noted:
 
 - 478 files in ~table_files~ of ~tables/Makefile.am~, the set liblouis
-  installs; 15 MB as text, 3.5 MB as a gzipped tarball, 2.3 MB with xz.
-  Paperback's per-file gzip gives 2.8 MB.
-- 20 of them are ~.dic~ files. 4 are included by tables for ~nocross~;
-  the 16 ~hyph_*.dic~ are included by no table and serve ~lou_hyphenate~
-  only, which louis-rs does not have ([[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]]).
+  installs: 15 MB as text, 2.8 MB with each file compressed on its own.
+- 20 of them are ~.dic~ files. 4 are included by tables for ~nocross~; the
+  16 ~hyph_*.dic~ are included by no table and serve ~lou_hyphenate~ only,
+  which louis-rs does not have ([[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]]).
 - Most tables are LGPL-2.1-or-later, like louis-rs. Ten are
   LGPL-3.0-or-later: ~Es-Es-G0.utb~, ~et-g0.utb~, ~is-chardefs6.cti~,
   ~is-chardefs8.cti~, ~pt-pt-g2.ctb~, ~sr-Cyrl.ctb~, ~sr-common.cti~,
-  ~sr-cyrletters.cti~, ~sr-g1.ctb~ and ~sr-latletters.cti~. A crate
-  that ships all of them declares
-  ~LGPL-2.1-or-later AND LGPL-3.0-or-later~. The Creative Commons notices
-  in ~IPA.utb~ and ~IPA-unicode-range.uti~ credit the source of the
-  data, not the tables' licence.
-- 257 commits touched ~tables/~ in the last twelve months; liblouis
-  releases every few months.
+  ~sr-cyrletters.cti~, ~sr-g1.ctb~ and ~sr-latletters.cti~. Three more
+  include one of them: ~grc-international-es.utb~, ~is.tbl~ and ~pt.tbl~ (at
+  f1aacd88, after 3.40.0).
 - Loading ~en-ueb-g2.ctb~ takes 19 ms, of which parsing is 15-25 %
   (measured for [[https://github.com/liblouis/louis-rs/pull/10][PR #10]]).
 
@@ -65,488 +51,259 @@ The numbers, for liblouis at ed4d873d (after 3.39.0):
 
 - An application must be able to carry the tables it needs with no
   directory on disk.
-- Tables change more often than the library and for other reasons. A
-  table fix must not need a louis-rs release, and a louis-rs release
-  must not drag in table changes. This holds whether the tables are
-  maintained in liblouis or, after it is retired, next to louis-rs.
-- Whatever louis-rs reads tables through must also serve the metadata
-  index, so that selecting tables by query works for bundled tables as
-  well as for files.
-- Nothing loaded at run time skips the parser, so a corrupt or hostile
-  input can do no more than a bad table file can today.
-- The library API stays small: what is stored how is the host's
-  business.
-- crates.io takes at most 10 MB per ~.crate~ file.
+- Using the bundled tables should be simple: one dependency, and tables
+  that match the engine.
+- Who does not use the bundled tables should not take on their licences
+  or their size.
+- No language is left out for reasons of packaging.
+- Every table goes through the parser, so a corrupt or hostile input can
+  do no more than a bad table file can today.
+- The public API stays small.
 
-** How other Rust crates do it
-
-- [[https://crates.io/crates/hyphenation][hyphenation]]: the patterns are in the crate; a build script compiles
-  them to bincode, and ~embed_all~ or ~embed_<lang>~ features embed the
-  result, read with ~Load::from_embedded~. The docs recommend loading
-  single dictionaries at run time instead of embedding all 2.8 MB.
-- [[https://crates.io/crates/hypher][hypher]] (Typst): the patterns are compiled at development time to
-  automata, checked in and embedded; one Cargo feature per language,
-  all 48 on by default, about 1.1 MiB together. Pays off because
-  building the automaton is the expensive part, and the format is read
-  in place without decoding.
-- [[https://crates.io/crates/spellbook][spellbook]] (Helix): ships no dictionaries; the host finds or carries
-  the Hunspell ~.aff~/~.dic~ pair and passes the text in.
-- [[https://crates.io/crates/icu][ICU4X]]: data is separate from code. ~compiled_data~ (default) bakes
-  data into the binary; without it, every constructor takes an explicit
-  data provider, for example a blob loaded at run time
-  (~icu_provider_blob~). Generated data can live in separate crates.
-- [[https://crates.io/crates/chrono-tz][chrono-tz]]: the IANA database is in the crate and generated into Rust
-  by a build script; ~filter-by-regex~ with ~CHRONO_TZ_TIMEZONE_FILTER~
-  trims the set at build time.
-- webpki-roots: the Mozilla root certificates as a crate of their own,
-  released independently of rustls, which takes them as a value.
-
-Two patterns repeat. The engine takes data from the caller through a
-small interface (spellbook, ICU4X providers, rustls). Where data is
-bundled, a precompiled form is used only when compiling the data is the
-expensive part (hyphenation, hypher); data that changes on its own
-schedule sits in a crate of its own (webpki-roots, ICU4X data crates).
-
-** Prior art: table resolvers
-
-Letting the application decide where tables come from is not new. What
-the earlier designs return is a location; the table provider returns the
-text.
-
-- liblouis :: ~lou_registerTableResolver~ (2014) replaces the global
-  resolver with a callback ~char **resolver(const char *table, const
-  char *base)~ that returns file paths. liblouis opens and reads them
-  itself, so the tables are files on disk.
-- [[https://github.com/liblouis/liblouis-java][liblouis-java]] :: the interface ~TableResolver~ has ~URL resolve(String
-  table, URL base)~ and ~Set<String> list()~. A URL may point into a
-  jar, and ~EmbeddedTableResolver~ ships the tables in the jar, the
-  counterpart of ~louis-tables~. Since liblouis reads only files, the
-  bindings copy each such table to a temporary file and pass its path
-  on.
-- [[https://github.com/liblouis/louis-rs/pull/28][PR #28]] :: a ~louis-rs~ trait that returned a path, closed in favour
-  of ~with_search_path~. A path serves only tables that are files, as
-  long as the parser reads and canonicalizes what the lookup returns.
-
-The table provider takes over reading and the key for the cycle check,
-so no table needs to be a file. It is called a provider, as in
-ICU4X's data providers, and not a resolver, because it returns the
-table rather than where it is. It has no ~base~: an ~include~
-is looked up the same way as any table, not relative to the including
-file ([[file:0015-table-lookup.org][ADR-0015]]). It has no ~list()~: the metadata index, which
-~list()~ feeds in liblouis-java, gets its input elsewhere (below).
+That tables change more often than the engine is not a driver. liblouis
+has always released the two together, and its users are used to it.
 
 ** Considered Options
 
 For reading tables:
 
-- Table provider :: an in-memory table provider behind a trait, the shape
-  proposed in [[https://github.com/liblouis/louis-rs/pull/10][PR #10]]
+- Trait :: a ~TableProvider~ trait that gives the text of a table by its
+  file name, after the one proposed in [[https://github.com/liblouis/louis-rs/pull/10][PR #10]]
+- Function :: a plain function from file name to text
 - Serialized rules :: [[https://github.com/liblouis/louis-rs/pull/10][PR #10]] as submitted: serde on ~Rule~, gzipped
   bincode
-- Serialized pipeline :: a serialized ~TranslationPipeline~
 - Host inlining :: leave it to the host, as now with Paperback
 
 For distributing the tables:
 
-- Data crate :: a separate crate of tables, released on its own
-- Tables in the library :: the tables inside the ~louis-rs~ crate behind
-  a feature
+- Feature with a data crate :: a ~tables~ feature of ~louis-rs~ that pulls
+  in a crate holding the tables
+- Single crate :: the tables inside ~louis-rs~, behind a feature
+- Independent crates :: a data crate released on its own schedule, which
+  the application connects to ~louis-rs~
 - No distribution :: each application packs its own
 
 ** Decision Outcome
 
-Proposed: Table provider and Data crate. This is open for feedback; nothing
-is implemented yet.
+Proposed: Trait, and Feature with a data crate. Nothing is implemented
+yet. The two parts are independent: the trait is useful without the
+bundled tables, and comes first.
+
+An application that uses the bundled tables turns on the ~tables~ feature:
+
+#+begin_src toml
+  louis-rs = { version = "0.5", features = ["tables"] }
+#+end_src
+
+The feature adds ~BundledTables~, a type that stands for the liblouis
+tables built into the binary. It implements ~TableProvider~, the trait
+through which louis-rs asks for the text of a table (both below). The
+application finds a table by its metadata and passes ~BundledTables~ as
+the place to load it from, where it would otherwise give a search path:
+
+#+begin_src rust
+  use louis::{BundledTables, Direction, Translator, metadata::Index};
+
+  // which of the bundled tables suits best?
+  let index = Index::bundled();
+  let found = index.find(&"language:de grade:2".parse()?);
+  let best = found.first().ok_or("no table found")?;
+
+  // load it, and the tables it includes, from the bundled tables
+  let translator =
+      Translator::with_provider(&[best], Direction::Forward, &BundledTables)?;
+#+end_src
 
 *** Reading: a table provider
 
-The three spots where the parser touches the filesystem -- ~find_file~
-on the search path, ~canonicalize~ for cycle detection, and
-~read_to_string~ for tables and ~.dic~ files -- go behind a trait of one
-method:
-
 #+begin_src rust
+  /// Supplies the text of braille tables by file name.
   pub trait TableProvider {
-      /// The table or dictionary called `name`. Two names for one table
-      /// give the same key. A table that does not exist is an error of
-      /// kind `NotFound`.
-      fn get(&self, name: &str) -> io::Result<Table>;
+      /// The text of the table or dictionary called `name`, or `None` if
+      /// there is none.
+      fn table(&self, name: &str) -> Option<String>;
   }
 
-  pub struct Table {
-      pub key: TableKey,
-      pub text: String,
-  }
-
-  #[non_exhaustive]
-  #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-  pub enum TableKey {
-      /// A file found on a search path, by its canonical path.
-      File(PathBuf),
-      /// A table from an in-memory provider or a data crate, by its name.
-      Name(String),
+  impl Translator {
+      pub fn with_provider<P: AsRef<Path>>(
+          tables: &[P],
+          direction: Direction,
+          provider: &impl TableProvider,
+      ) -> Result<Self, Error>;
   }
 #+end_src
 
-The parser calls ~get~ with the name a caller gives or an ~include~ line
-holds, and parses the text. The key is what it needs besides the text:
-the chain of keys catches a table that includes itself, even under
-another name (~a.ctb~ and ~./a.ctb~), and errors name the key and line of
-the rule. The key is never opened or read.
+The parser calls ~table~ with the name the caller gives, and with the
+name in every ~include~ line, ~.dic~ files included. ~None~ becomes
+~TableError::NotFound~. ~BrailleEncoding~, which loads display tables
+through the same parser, gets the same constructor. ~new~,
+~with_search_path~ and ~from_table_source~ stay as they are, so this
+breaks no caller.
 
-The key is a type of its own rather than a ~PathBuf~ or a ~String~. A
-~PathBuf~ suggests a file to open, which a table held in memory does not
-have; a ~String~ says nothing about what it holds. With ~TableKey~ an
-error says which kind of table it is in, a file by its path or a table
-by its name, and ~#[non_exhaustive]~ leaves room for another kind of
-provider without breaking a ~match~ on it.
+- Errors :: name the table and line of the rule. The ~PathBuf~ in
+  ~TableError~ holds the name the provider was asked for; for a search
+  path it holds the path of the file, as today.
+- Cycles :: are found by comparing names. The provider needs no key that
+  identifies a table: there are finitely many names in the ~include~
+  lines of a set of tables, so an endless chain of includes repeats
+  one. A table that includes itself under another name (~a.ctb~ and
+  ~./a.ctb~) is caught one round later. The limit on the depth of
+  includes stays.
+- Own tables :: an application that carries tables of its own implements
+  the trait, and can fall back on the bundled ones:
 
-~text~ is the whole text rather than a reader (~io::BufRead~). A reader
-would let the parser take a table line by line, but the largest table,
-~zh-tw.ctb~, is 1.5 MB, and the rules parsed from it and the tries
-compiled from those are kept in memory anyway and are several times
-larger. A reader would save that text only while it is parsed, make the
-in-memory providers wrap their text in a ~Cursor~, and bring read and UTF-8
-errors into the middle of a table. As changing the type of ~text~ later
-breaks every implementation, this has to be settled before the trait
-is released, for tables of the
-size liblouis has.
+  #+begin_src rust
+    struct MyTables(HashMap<String, String>);
 
-~text~ is a ~String~, not a ~Cow<'_, str>~ borrowed from the provider. A
-borrow would put a lifetime on ~Table~ and on the trait, and save one
-copy of at most 1.5 MB per table loaded, next to about 19 ms for
-compiling a table. Of the providers, only a function over texts held in
-memory would copy where it does not have to: ~louis-tables~ decompresses into a
-new ~String~ anyway, and the C API copies anyway (below).
+    impl TableProvider for MyTables {
+        fn table(&self, name: &str) -> Option<String> {
+            self.0.get(name).cloned().or_else(|| BundledTables.table(name))
+        }
+    }
+  #+end_src
 
-Two implementations come with ~louis-rs~:
+  The same way it compiles a text it holds in memory that has an
+  ~include~: the provider returns that text for a name of its choice.
+- Closures :: do not implement the trait. A provider is a type with a name,
+  which says at the call what is passed. An implementation for functions
+  can be added if there is a need for it.
 
-- a search path :: today's behaviour: the key is ~TableKey::File~ with
-  the canonical path of the file found. It is a private newtype around
-  ~search_path::SearchPath~, not ~SearchPath~ itself: an implementation
-  of a public trait is public, so implementing ~TableProvider~ for
-  ~SearchPath~ would make the 0.x ~search_path~ crate part of
-  ~louis-rs~'s public API and a breaking release of it a breaking release
-  of ~louis-rs~. A caller gives a search path as today, to ~new~ (from
-  ~LOUIS_TABLE_PATH~) or ~with_search_path~; ~louis-cli~ gets the newtype
-  from ~louis::internals~. The same goes for ~BrailleEncoding~, which
-  loads display tables through the same parser.
-- ~Fn(&str) -> Option<String>~ :: any such function, for a data crate
-  or for tables held in memory, such as a closure over a map:
-  the key is ~TableKey::Name~, and ~None~ is ~NotFound~.
+~include~ always names a file. Metadata only selects the table to start
+from, before the parser runs, so the provider does not need to know
+about it.
 
-A constructor ~Translator::with_provider(&provider, &tables, direction)~ sits
-next to ~with_search_path~. ~include~ is handled by the one parser that
-knows it, and ~.dic~ includes work like any other.
+*** Distribution: the ~tables~ feature and the ~louis-tables~ crate
 
-An application that carries tables of its own, such as a fix from a
-liblouis pull request not yet released, puts them in front of the
-bundled ones with a function that tries its own first:
-~|name| own.get(name).cloned().or_else(|| louis_tables::get(name))~.
-Both give ~TableKey::Name~, so a cycle across the two is caught.
+The feature is off by default. It adds two things to ~louis-rs~:
 
-A trait rather than a function parameter, because a trait can gain a
-method with a default implementation without breaking its
-implementations, where a function parameter cannot change at all. The
-implementation for functions keeps the plain function as easy to pass
-as a parameter would be.
+- ~louis::BundledTables~, a type without fields that implements
+  ~TableProvider~: ~table~ returns the text of a bundled table or ~.dic~ file
+- ~louis::metadata::Index::bundled()~, the index of the bundled tables.
+  ~find~ returns their names, as relative paths such as ~de-g2.ctb~
 
-The trait is public API under semver, so it stays this small.
-
-A table given as text, such as an inline table in a YAML test, is the
-one table not fetched through ~get~; the tables it includes are. Its text
-needs no key: having no name, nothing can include it, so it cannot be
-part of a cycle, and the chain of keys starts empty below it. Its rules
-carry no key either, so its errors name no table, as today. The path an
-~AnchoredRule~ keeps, ~Option<PathBuf>~ today, becomes ~Option<TableKey>~,
-~None~ for such a table. ~from_table_source~, which today refuses
-~include~, takes a provider for what the text includes:
-~Translator::from_table_source(text, &provider, direction)~. This changes
-its signature, which the next 0.x minor allows. The YAML test runner
-does the same with the search path from ~LOUIS_TABLE_PATH~, and an
-application can put a small table of its own on top of the ones in
-~louis-tables~.
-
-In the C API of louis-capi ([[file:0023-c-api.org][ADR-0023]]) none of these types appear. A
-provider there is a callback that returns a table's text or ~NULL~, with
-a release callback and a context pointer:
-
-#+begin_src c
-  typedef const char *(*LouisGetTable)(void *ctx, const char *name);
-  typedef void (*LouisRelease)(void *ctx, const char *text);
-
-  LouisTranslator *louis_translator_new_with_provider(
-      const char *const *tables, size_t n_tables, LouisDirection direction,
-      LouisGetTable get, LouisRelease release, void *ctx);
-#+end_src
-
-louis-capi wraps the callbacks in a type that implements ~TableProvider~:
-it copies the text into a ~String~, checks that it is UTF-8, then calls
-~release~ if it is not ~NULL~; ~NULL~ from ~get~ is ~NotFound~, and the key is
-always ~TableKey::Name~. A search path stays the ~search_path~ parameter
-of ~louis_translator_new~.
-
-*** Distribution: a ~louis-tables~ crate
+The tables are in ~louis-tables~, an optional dependency of ~louis-rs~.
+Applications do not use it directly, and its API is not covered by
+semver; its README says so.
 
 - Contents :: the files in ~table_files~ of ~tables/Makefile.am~, less the
-  16 ~hyph_*.dic~ (about 2 MB as text), which no table includes and only
-  ~lou_hyphenate~ reads. The four ~nocross~ ~.dic~ files stay. The
-  ~hyph_*.dic~ move with the tables all the same; [[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]] may need them.
-- Version :: continues liblouis's numbering, so the first release after
-  3.39.0 is ~louis-tables 3.40.0~. People already know table sets by
-  those numbers, and after liblouis is retired the numbering carries on
-  with no C release behind it. A change to the crate's small API takes
-  a major version, as anywhere.
-- API :: two functions. ~get(name: &str) -> Option<String>~ is the text
-  of a table or ~.dic~ file. It has the shape of the
-  ~Fn(&str) -> Option<String>~ implementation of ~TableProvider~ above, so
-  the host passes it as it is:
-  ~Translator::with_provider(&louis_tables::get, ...)~. ~metadata()~ is
-  the metadata of every table that has some, computed by the build
-  script, to build a ~louis::metadata~ index from (below). The crate
-  has no list of its file names: tables are chosen by their metadata,
-  and the files they include by the tables.
-- Dependencies :: none, in either direction. The two crates meet at a
-  shape, ~Fn(&str) -> Option<String>~, which is plain Rust and belongs
-  to neither: ~louis-tables~ exports a function of that shape, and the
-  blanket implementation in ~louis-rs~ makes every such function a
-  ~TableProvider~, turning ~None~ into ~NotFound~ and the name into the
-  key. The application, which depends on both, joins them in one call.
-  Implementing a trait for every function of a shape is common in Rust:
-  ~std~ implements ~Pattern~ for every ~FnMut(char) -> bool~, nom its
-  ~Parser~ for functions, axum its ~Handler~ for async functions. A
-  crate holding only the trait, as ~log~ and ~serde~ do, would let
-  ~louis-tables~ implement it itself; that pays off when many crates
-  implement a trait, not for one function.
+  16 ~hyph_*.dic~.
+- Licence :: ~LGPL-2.1-or-later AND LGPL-3.0-or-later~. ~louis-rs~ stays
+  ~LGPL-2.1-or-later~; the tables' licences concern only an application
+  that turns the feature on.
+- Version :: that of the workspace. The two crates are released together,
+  and ~louis-rs~ requires exactly its own version of ~louis-tables~
+  (~=0.5.0~), so that ~cargo update~ cannot combine an engine with tables it
+  does not know the opcodes of. The changelog says which liblouis
+  version the tables are from.
+- Semver :: covers the API and not the braille. A patch release may change
+  what a table produces; the changelog lists the tables that changed. An
+  application that needs unchanging output pins an exact version. The
+  README states this.
+- Storage :: plain text in git, so that a change to a table shows as a
+  diff. The build script compresses each file on its own, and
+  only the one asked for is decompressed.
+- Metadata :: the build script collects the ~#+~ lines from the header of
+  each table, unparsed, so that building the index decompresses
+  nothing. ~louis::metadata~ parses them, as it does those of a file
+  ([[file:0035-metadata-matching.org][ADR-0035]]).
+- Checks :: CI runs the equivalent of ~louis check-table~ on every bundled
+  table. Tables that need a fix still open in liblouis are listed as known
+  failures: ~it-it-comp6.utb~ (liblouis#2196), ~th-g2.ctb~ (liblouis#2197)
+  and ~ht-g1.utb~ (liblouis#2261).
+- Sync, while liblouis lives :: a script copies the files from a liblouis
+  tag. Tables are not edited in the copy; a fix goes to liblouis.
 
-  A dependency would tie releases together. If ~louis-tables~
-  implemented ~TableProvider~ itself it would depend on ~louis-rs~, and
-  since a new 0.x minor of ~louis-rs~ is outside ~^0.x~, every library
-  minor would need a table release. If ~louis-rs~ depended on
-  ~louis-tables~ behind a feature, a caret requirement such as ~"3"~
-  would let ~cargo update~ pull a table release into an older
-  ~louis-rs~ that cannot read its tables, and only an exact
-  requirement, which makes every table release a library release,
-  would prevent that. After ~louis-rs~ 1.0 the first cost mostly goes away,
-  but not the direction: the tables are data that ~louis-rs~ reads, and
-  depending on its API would pull the engine into anything that only
-  wants the texts, such as a table checker. What ties the two crates is
-  that the tables need a ~louis-rs~ that knows their opcodes, which a
-  cargo dependency does not express; Compatibility (next) records it.
-- Compatibility :: as the crates do not depend on each other, a
-  ~louis-tables~ release whose tables need a newer ~louis-rs~ -- a new
-  opcode, say -- states the lowest ~louis-rs~ version it works with, in
-  its changelog and as a constant.
-- Location :: a member of this workspace, ~louis-tables/~, with a version
-  of its own rather than the workspace's. There is one engine, and a
-  new opcode is a change to the engine and the tables together; in one
-  repository that is one commit, and CI runs ~louis check-table~ on every
-  bundled table against the library of the same commit. That tables and
-  library change at different paces is handled by the two crates and
-  their separate releases, which needs no separate repository. A
-  repository of its own for the tables pays off when more than one
-  engine reads them, which is not the plan.
-- Storage :: each file is compressed on its own in the build script, and
-  decompressed when it is read. Plain ~include_str!~ would put 15 MB into
-  every binary that uses the crate, which is the size that matters to
-  the mobile applications this is for; per-file compression keeps it
-  near 3 MB and reads only the tables a translator needs. Compression
-  is always on; no feature turns it off, as no application has asked
-  for plain text in the binary. The source stays plain text in git so a
-  sync shows as a readable diff.
-- Sync, while liblouis lives :: a script copies ~table_files~ from a
-  liblouis tag into the crate, followed by a release of ~louis-tables~
-  alone. The crate is not a second place to edit tables; a fix goes to
-  liblouis.
-- After liblouis is retired :: the tables, the ~.dic~ files and the YAML
-  tests move into ~louis-tables/~, which becomes the one place they are
-  maintained. The sync script goes away.
+*** Open questions
 
-[[https://github.com/liblouis/louis-rs/issues/61][Issue #61]]: the tables stay in liblouis until it is retired and then
-move into this repository. They are published as ~louis-tables~ before
-and after, so applications are not affected by the move.
+- Where the tables are maintained once liblouis is retired: in this
+  repository, where a new opcode and the tables that use it are one
+  commit, or in a repository of their own, included as a git submodule,
+  so that table authors do not work in a Rust repository
+  ([[https://github.com/liblouis/louis-rs/issues/61][issue #61]]). Applications are not affected by the answer.
+- Building in only some languages. [[https://github.com/liblouis/louis-rs/issues/61][Issue #61]] has a proposal for one
+  Cargo feature per language, and the figures. An application can only
+  turn on features of its direct dependencies, so ~louis-rs~ would have to
+  repeat all of them, about 137, and pass them on. The alternative is an
+  environment variable that the build script of ~louis-tables~ reads, such
+  as ~LOUIS_TABLES_LANGUAGES=de,en~, as [[https://crates.io/crates/chrono-tz][chrono-tz]] does with
+  ~CHRONO_TZ_TIMEZONE_FILTER~. It needs no list of languages, and an
+  application can set it in its ~.cargo/config.toml~; but the choice is not
+  visible in ~Cargo.toml~, and ~cargo install~ from crates.io does not read
+  that file. Either can be added later without breaking an application.
+  Until then, an application can compile in the files it needs with a
+  provider over ~include_str!~.
 
-*** Selecting tables by metadata
+*** Not covered
 
-An application chooses a table by a query, such as
-~language:de contraction:full~; the index in ~louis::metadata~ answers
-it with a name, and the provider gives that table's text. The parser
-sees only names and text. Matching and ranking are the same for every
-provider, so they stay in ~louis::metadata~ and not on the trait. A list
-of all tables is not on the trait either: a plain function cannot
-give one, and a provider that downloads tables does not know them all.
-
-What ~find~ returns is a name that the provider belonging to the index can
-look up. Today it is the absolute path of a file, which a search path
-accepts as a name. A bundled table has no path, so with the provider
-~find~ returns plain names instead, ~Vec<&str>~, such as ~de-g2.ctb~, the
-same for a search path and for ~louis-tables~ and what ~get~ takes. This
-changes its signature, which the next 0.x minor allows. Two things follow:
-
-- Where two directories of a search path hold a table of the same name,
-  the index lists only the first, the one a lookup finds. Today it lists
-  both.
-- An index and a provider belong together: a name found on one search
-  path means nothing, or another table, on a different one. An
-  application that wants the file joins the name to its directory.
-
-The index is built from each table's ~#+key: value~ lines. For a search
-path, ~louis::metadata~ reads them from the files, as now. For the
-bundled set, the build script of ~louis-tables~ reads them once, and
-~metadata()~ returns them:
-
-#+begin_src rust
-  // louis-tables
-  pub fn metadata() -> &'static [(&'static str, &'static [(&'static str, &'static str)])];
-  // louis-rs
-  let index = metadata::Index::from_metadata(louis_tables::metadata());
-  let tables = index.find(&"language:de contraction:full".parse()?); // best match first
-#+end_src
-
-The shape is plain Rust again, so neither crate depends on the other.
-The pairs are a slice and not a map: a table may repeat a key, as the
-Norwegian tables do with ~language~ (30 repeats in all), and a slice can
-be compiled in as it is. They come to about 20 KB, from 197 of the
-tables. Nothing is decompressed to build the index, and a table picker
-such as Paperback's lists the tables without unpacking any. The pairs
-are those in a table's header, as written. What they mean, such as
-~locale~ standing for ~language~ and ~region~, is left to
-~from_metadata~ ([[file:0035-metadata-matching.org][ADR-0035]]), so a change there needs no table release.
-Only the rule for reading the ~#+key: value~ lines of a header then
-exists twice, in ~louis::metadata~ and in the build script; a test of
-~louis-tables~ compares the two on the bundled files. liblouis's ~lou_indexTables~ and liblouis-java's
-~list()~ feed their indexes from a list of files instead.
-
-*** Picking tables at build time
-
-Planned for after the first release, not part of it. An application
-that needs a few languages carries the whole set, about 3 MB. As
-hypher does, ~louis-tables~ would get one Cargo feature per primary
-language subtag of the ~#+language~ lines, all on by default; an
-application turns the defaults off and names its languages. The build
-script keeps each table of an enabled language and follows its
-~include~ lines. Because the default is the whole set, adding the
-features breaks no one.
-
-- A base is always built in: the files no language reaches, such as
-  ~braille-patterns.cti~ (which applications pass next to a table, and
-  which the tables of 17 languages do not include), the display tables,
-  and the 16 tables with no ~#+language~. That comes to 50 files, about
-  170 KB.
-- ~metadata()~ lists only the tables that are built in, so the index
-  finds nothing that ~get~ cannot return.
-- A subtag can reach more than its own language: ~ancient-languages-us.utb~
-  has 36 ~#+language~ lines, so ~hbo~ also brings the Akkadian,
-  cuneiform, Syriac and Ugaritic tables, 27 files and about 250 KB
-  with the base.
-- The features are written out in ~Cargo.toml~, as Cargo cannot generate
-  them, about 137 in all; a test compares them with the ~#+language~
-  lines. A value that is not a valid feature name, such as the
-  ~#+language: *~ of one table, needs a rule of its own.
-- If the ~hyph_*.dic~ join the crate, each goes with the language in its
-  name, ~hyph_de_DE.dic~ with ~de~.
-
-Until then, an application can compile in only the files it needs with
-a function over ~include_str!~.
-
-[[https://github.com/liblouis/louis-rs/issues/61][Issue #61]] has the proposal and the figures.
-
-*** In the browser
-
-Not decided here. A build of ~louis-rs~ for WebAssembly in a
-browser has no filesystem, so a search path finds nothing; the tables
-are compiled into the module or downloaded. Both fit the trait as it
-is:
-
-- Compiled in :: ~with_provider(&louis_tables::get, ...)~ works
-  unchanged; ~include_bytes!~ and ~miniz_oxide~ need no filesystem. The
-  whole set adds about 2.9 MB to the download, which suits an
-  installed application more than a web page that needs one language.
-  An application can compile in only the files it needs instead, with
-  a function over ~include_str!~, at the cost of listing every table
-  and what it includes.
-- Downloaded :: ~TableProvider::get~ is synchronous, while ~fetch~ in a
-  browser is asynchronous and cannot be waited for on the main thread.
-  The page holds the texts it has downloaded, and the provider is a
-  closure over them. A compile that fails with ~TableError::NotFound~
-  names the missing table; the page downloads it and compiles again,
-  one parse per missing file. In a Web Worker, a synchronous
-  ~XMLHttpRequest~ lets ~get~ download directly instead.
-
-An asynchronous trait would make the parser and every caller
-asynchronous for the sake of one platform, and is not proposed. A list
-of what each table includes, generated by the build script of
-~louis-tables~, would let a page download all of a table's files in one
-round; it is left until someone builds such a page. A page can
-download the index of ~metadata()~ first, about 20 KB, and then only
-the tables a query picks. Building ~louis-rs~ for ~wasm32~ has not been
-tried.
-
-*** Not covered: braille ASCII
-
-Which ASCII character stands for which cell, as an application needs
-to read a BRF file, is not a question of where tables come from. In
-~louis-rs~ it belongs to ~BrailleEncoding~, loaded from a display table
-such as ~de-de.dis~, not to the ~display~ rules a translation table
-includes, which are ignored. Exposing that mapping is left to an issue
-of its own.
+- Python :: louis-py takes a search path, so a package with the tables as
+  files serves it, without any of the above.
+- The C API ([[file:0023-c-api.org][ADR-0023]]) :: a callback that serves as a provider can be added
+  when an application asks for it.
+- Braille ASCII :: which character stands for which cell in a BRF file is
+  a matter of ~BrailleEncoding~, not of where tables come from.
 
 *** Positive Consequences
 
-- An application loads tables with no directory on disk, ~.dic~
-  includes and error locations included, with no parsing of its own.
-- Tables and library release independently; neither waits for the
-  other.
-- Every table still goes through the parser. An in-memory provider can
-  resolve an ~include~ only to a name in its own tables, never to a path
-  on disk, so it trusts less than the search path does.
-- Applications that do not want the bundled set pay nothing: they use
-  ~with_search_path~ or a provider of their own.
+- An application loads tables with no directory on disk, ~.dic~ includes
+  and error locations included, with no parsing of its own.
+- The bundled tables are one feature of one dependency, and always match
+  the engine.
+- All languages are included, and ~louis-rs~ keeps its licence.
+- Without the feature nothing changes, neither in size nor in
+  dependencies.
+- That the tables are in a crate of their own is not visible to
+  applications, so it can change without breaking them.
 
 *** Negative Consequences
 
-- A new public trait in ~louis-rs~, and a new crate to release whenever
-  the tables change.
-- A runtime dependency on a decompressor in ~louis-tables~ (for
-  example ~miniz_oxide~, pure Rust).
-- Until features per language come (above), the whole set goes into
-  every binary that uses the crate.
+- A new public trait in ~louis-rs~, to keep stable.
+- Two crates to publish, ~louis-tables~ before ~louis-rs~.
+- A change to a table reaches applications only with a release of
+  ~louis-rs~.
+- With the feature on, the whole set goes into the binary, about 3 MB,
+  along with a decompressor (for example ~miniz_oxide~, pure Rust).
 - Until liblouis is retired the tables exist twice, in liblouis and in
-  the crate's sync copy.
-- Table authors, most of whom do not write Rust, work in a Rust
-  repository, and its history carries the tables: 15 MB of text once,
-  diffs after that.
+  the copy.
 
 ** Pros and Cons of the Options
 
-*** Table provider
+*** Trait
 
 - Good, because it removes the filesystem as a requirement without a
   format of its own: what goes in is liblouis table text.
-- Good, because the host decides storage (plain, compressed, per file,
-  downloaded), as Paperback already does.
-- Bad, because it is new public API to keep stable.
+- Good, because its name says what is passed, in the signature, in the
+  documentation and at the call.
+- Good, because it can gain a method with a default implementation without
+  breaking its implementations.
+- Bad, because ~None~ does not tell a table that is missing from one that
+  could not be read. The known providers hold their tables in memory,
+  where the second does not happen; files are read through the search
+  path.
+- Bad, because an application has to define a type for its own tables, a
+  few lines more than a closure.
+
+liblouis has ~lou_registerTableResolver~ and liblouis-java a ~TableResolver~.
+Both return where a table is rather than its text, so liblouis-java
+copies the tables in its jar to temporary files. [[https://github.com/liblouis/louis-rs/pull/28][PR #28]] proposed the
+same for louis-rs and was closed in favour of ~with_search_path~.
+
+*** Function
+
+- Good, because it adds no public type, and a closure can be passed as it
+  is.
+- Bad, because ~Fn(&str) -> Option<String>~ does not say what it is for:
+  any function of that form is accepted, and only the documentation says
+  that it maps a file name to the text of a table.
+- Bad, because it cannot gain a method later.
 
 *** Serialized rules
 
 - Good, because it skips parsing.
-- Bad, because parsing is 15-25 % of loading, about 4 ms for UEB grade
+- Bad, because parsing is only 15-25 % of loading, about 4 ms for UEB grade
   2.
 - Bad, because it puts serde on every type of the rule AST, which is
   still changing, and a bundle has to be rebuilt whenever it does.
-- Bad, because a bundle skips the parser's checks, and the deserializer
-  needs size limits so a corrupt bundle cannot claim huge lengths.
-
-*** Serialized pipeline
-
-- Good, because it skips all of loading, not just parsing.
-- Bad, because it needs serde on the tries, the regexp VM and every
-  indicator, while those are the parts that change most.
-- Bad, because it is the deserialization trust problem of Serialized
-  rules, over far more types.
-- Bad, because loading happens once per document; 19 ms there does not
-  justify it. hyphenation and hypher precompile because compiling
-  patterns is their expensive part; here it is not.
+- Bad, because a bundle skips the parser's checks.
 
 *** Host inlining
 
@@ -554,45 +311,51 @@ of its own.
 - Bad, because every host reimplements ~include~ handling, loses error
   locations and cannot load ~nocross~ tables.
 
-*** Data crate
+*** Feature with a data crate
 
-- Good, because the tables release on their own schedule, before and
-  after liblouis is retired.
-- Good, because the library crate stays code only, under the code's
-  licence. Only an application that adds ~louis-tables~ takes on the
-  tables' licences.
-- Bad, because the user adds two dependencies and the one line of glue
-  between them.
+- Good, because it is one dependency for the user, and tables and engine
+  always match.
+- Good, because the licence and the size of the tables concern only those
+  who turn the feature on.
+- Bad, because there are two crates to publish.
 
-*** Tables in the library
+*** Single crate
 
-- Good, because it is one dependency for the user.
-- Bad, because every table change becomes a library release, and the
-  library's semver says nothing about table contents.
-- Good, because the tables and the parser that reads them are
-  released together and always match.
-- Bad, because the ~.crate~ grows by about 3.5 MB for users who never
-  turn the feature on (2.85 MB, measured with a prototype).
-- Bad, because Cargo has one licence per crate, not per feature. With
-  the ten LGPL-3.0-or-later tables in the package, ~louis-rs~ declares
-  ~LGPL-2.1-or-later AND LGPL-3.0-or-later~ for every user, including
-  those who never turn the feature on, and a policy that excludes
-  LGPL-3.0 (with ~cargo-deny~, say) excludes ~louis-rs~. Relicensing
-  those tables is not an option, and leaving them out drops Estonian,
-  Icelandic and Serbian, Spanish grade 0 and Portuguese grade 2. This
-  is what decides against the option.
+- Good, because there is one crate to publish, and tables and engine always
+  match.
+- Bad, because Cargo has one licence per crate, not per feature. With the
+  ten LGPL-3.0-or-later tables in the package, ~louis-rs~ declares
+  ~LGPL-2.1-or-later AND LGPL-3.0-or-later~ for every user, and a policy
+  that excludes LGPL-3.0 excludes ~louis-rs~.
+- Bad, because leaving those tables out instead drops Serbian entirely,
+  the only Icelandic table that can be found by its metadata, Portuguese
+  grade 2, and Spanish and Estonian computer braille. Relicensing them
+  needs the consent of every copyright holder, some of them from before
+  2012.
+- Bad, because the ~.crate~ file grows by about 3 MB for users who never
+  turn the feature on.
+
+*** Independent crates
+
+- Good, because a table fix needs no release of ~louis-rs~.
+- Bad, because the user adds two dependencies and the code that connects
+  them.
+- Bad, because nothing ensures that the engine knows the opcodes the tables
+  use.
+- Bad, because the format in which the data crate hands over texts and
+  metadata becomes public API.
 
 *** No distribution
 
 - Good, because there is nothing to maintain.
-- Bad, because every application repeats Paperback's packing, and
-  picks its own liblouis snapshot.
+- Bad, because every application repeats Paperback's packing, and picks
+  its own liblouis snapshot.
 
 ** Links
 
 - [[https://github.com/liblouis/louis-rs/issues/61][Issue #61]] -- the future of table updates
 - [[https://github.com/liblouis/louis-rs/pull/10][PR #10]] -- gzip+bincode rule bundles, the load-time measurements, and
-  the ~TableProvider~ proposal
+  the first proposal of a table provider
 - [[file:0015-table-lookup.org][ADR-0015]] -- table lookup on the search path
 - [[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]] -- why the ~hyph_*.dic~ files are not needed
-- [[https://doc.rust-lang.org/cargo/reference/publishing.html][Cargo book]] -- the 10 MB upload limit
+- [[file:0035-metadata-matching.org][ADR-0035]] -- how a metadata query is matched

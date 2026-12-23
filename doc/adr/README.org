@@ -37,7 +37,7 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0026-indication-order.org][ADR-0026]] | The order of indications at one position: closing innermost first, opening outermost first | ACCEPTED   |
 | [[file:0027-backward-undefined-cells.org][ADR-0027]] | Spell an undefined cell as its dots in back-translation | ACCEPTED   |
 | [[file:0028-by-order-attributes.org][ADR-0028]] | Warn about ~$w~ to ~$z~ until the tables no longer use them | ACCEPTED   |
-| [[file:0029-shipping-tables.org][ADR-0029]] | Ship the liblouis tables as a separate data crate, read through an in-memory table provider | PROPOSED   |
+| [[file:0029-shipping-tables.org][ADR-0029]] | Ship the liblouis tables behind a feature of louis-rs, in a crate of their own | PROPOSED   |
 | [[file:0030-license.org][ADR-0030]] | The LGPL and statically linked Rust code, and whether louis-rs can change its licence | DRAFT      |
 | [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | ACCEPTED   |
 | [[file:0032-number-mode.org][ADR-0032]] | Number mode from the rules applied                 | ACCEPTED   |
