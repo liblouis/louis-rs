@@ -10,7 +10,7 @@ use crate::{
     Direction,
     parser::{
         AnchoredRule, Braille, CharacterClass, CharacterClasses, HasDirection, HasNocross,
-        WithClass, WithMatch, in_definition_order,
+        Position, WithClass, WithMatch, in_definition_order,
     },
     translator::{
         ClassConstraints, CompileError, ResolvedTranslation, Rule, TranslationMode,
@@ -95,6 +95,9 @@ pub struct PrimaryTable {
     direction: Direction,
     /// Backward, whether the text is in a number and how its digits are read
     number_mode: NumberMode,
+    /// Backward, the single cells that can represent a character of each user-defined mode
+    /// that has an indicator in this table. Empty when the table has none.
+    backward_mode_dots: HashMap<String, HashSet<char>>,
     /// Rewrite the translations chosen, see [`Rewriters`].
     rewriters: Rewriters,
 }
@@ -135,6 +138,7 @@ struct PrimaryTableBuilder {
     repword_constrainer: RepwordConstrainerBuilder,
     uppercase_letters: HashMap<char, char>,
     number_mode: NumberModeBuilder,
+    backward_mode_dots: HashMap<String, HashSet<char>>,
     compbrl_triggers: Vec<String>,
 }
 
@@ -200,6 +204,7 @@ impl PrimaryTableBuilder {
             capsnocont_constrainer: CapsNoContConstrainerBuilder::new(),
             repword_constrainer: RepwordConstrainerBuilder::new(),
             number_mode: NumberModeBuilder::default(),
+            backward_mode_dots: HashMap::default(),
             uppercase_letters: HashMap::default(),
             compbrl_triggers: Vec::new(),
         }
@@ -294,6 +299,30 @@ impl PrimaryTableBuilder {
         if Self::backward_indicator_dots_available(opcode, dots, letter_dots) {
             self.insert_backward_indicator(dots, rule);
             self.backward_indicators.indicator(dots, rule);
+        }
+    }
+
+    /// Registers a user-defined mode indicator for backward translation: its cells are
+    /// consumed and dropped when the cell it applies to can represent a character of the
+    /// mode (gated in [`PrimaryTable::trace`]). Only meaningful for `Direction::Backward`.
+    fn insert_backward_mode_indicator(
+        &mut self,
+        opcode: &str,
+        name: &str,
+        dots: &str,
+        rule: &AnchoredRule,
+        ctx: &TableContext,
+        letter_dots: &HashSet<String>,
+    ) {
+        if Self::backward_indicator_dots_available(opcode, dots, letter_dots) {
+            self.insert_backward_indicator(dots, rule);
+            self.backward_mode_dots
+                .entry(name.to_string())
+                .or_insert_with(|| {
+                    ctx.dots_classes()
+                        .get(&CharacterClass::from(name))
+                        .unwrap_or_default()
+                });
         }
     }
 
@@ -491,6 +520,7 @@ impl PrimaryTableBuilder {
                 }
             }),
             number_mode: self.number_mode.build(),
+            backward_mode_dots: self.backward_mode_dots,
         }
     }
 }
@@ -945,31 +975,91 @@ impl PrimaryTable {
                     builder
                         .mode_indicator
                         .modeletter(name, &dots.to_string(), rule);
+                    if direction == Direction::Backward {
+                        builder.insert_backward_mode_indicator(
+                            "modeletter",
+                            name,
+                            &dots.to_string(),
+                            rule,
+                            ctx,
+                            &letter_dots,
+                        );
+                    }
                 }
                 Rule::Begmodeword { name, dots, .. } => {
                     builder
                         .mode_indicator
                         .begmodeword(name, &dots.to_string(), rule);
+                    if direction == Direction::Backward {
+                        builder.insert_backward_mode_indicator(
+                            "begmodeword",
+                            name,
+                            &dots.to_string(),
+                            rule,
+                            ctx,
+                            &letter_dots,
+                        );
+                    }
                 }
                 Rule::Endmodeword { name, dots, .. } => {
                     builder
                         .mode_indicator
                         .endmodeword(name, &dots.to_string(), rule);
+                    if direction == Direction::Backward {
+                        builder.insert_backward_mode_indicator(
+                            "endmodeword",
+                            name,
+                            &dots.to_string(),
+                            rule,
+                            ctx,
+                            &letter_dots,
+                        );
+                    }
                 }
                 Rule::Begmode { name, dots } => {
                     builder
                         .mode_indicator
                         .begmode(name, &dots.to_string(), rule);
+                    if direction == Direction::Backward {
+                        builder.insert_backward_mode_indicator(
+                            "begmode",
+                            name,
+                            &dots.to_string(),
+                            rule,
+                            ctx,
+                            &letter_dots,
+                        );
+                    }
                 }
                 Rule::Endmode { name, dots } => {
                     builder
                         .mode_indicator
                         .endmode(name, &dots.to_string(), rule);
+                    if direction == Direction::Backward {
+                        builder.insert_backward_mode_indicator(
+                            "endmode",
+                            name,
+                            &dots.to_string(),
+                            rule,
+                            ctx,
+                            &letter_dots,
+                        );
+                    }
                 }
                 Rule::Begmodephrase { name, dots } => {
                     builder
                         .mode_indicator
                         .begmodephrase(name, &dots.to_string(), rule);
+                    if direction == Direction::Backward {
+                        builder.insert_backward_mode_indicator(
+                            "begmodephrase",
+                            name,
+                            &dots.to_string(),
+                            rule,
+                            ctx,
+                            &letter_dots,
+                        );
+                    }
                 }
                 Rule::Endmodephrase {
                     name,
@@ -979,6 +1069,16 @@ impl PrimaryTable {
                     builder
                         .mode_indicator
                         .endmodephrase(name, &dots.to_string(), position, rule);
+                    if direction == Direction::Backward {
+                        builder.insert_backward_mode_indicator(
+                            "endmodephrase",
+                            name,
+                            &dots.to_string(),
+                            rule,
+                            ctx,
+                            &letter_dots,
+                        );
+                    }
                 }
                 Rule::Lenmodephrase { name, number } => {
                     builder.mode_indicator.lenmodephrase(name, *number as usize);
@@ -2409,6 +2509,48 @@ impl PrimaryTable {
             if constraints.dont_contract_at(char_pos) {
                 candidates
                     .retain(|t| t.length() <= 1 && !matches!(t.rule(), Some(Rule::Match { .. })));
+            }
+
+            // Backward, a user-defined mode indicator is only recognized when the cell it
+            // applies to can represent a character of that mode: the following cell for
+            // `modeletter`, the begin indicators and `endmodephrase before` (placed before
+            // the last word), and the preceding cell for the other end indicators. The cells
+            // are checked rather than the output, because mode characters commonly share
+            // cells with ordinary ones.
+            if self.direction == Direction::Backward && !self.backward_mode_dots.is_empty() {
+                let prev_cell = input[..cursor_byte].chars().next_back();
+                let rest = chars.as_str();
+                candidates.retain(|t| match t.rule() {
+                    Some(
+                        Rule::Modeletter { name, .. }
+                        | Rule::Begmodeword { name, .. }
+                        | Rule::Begmode { name, .. }
+                        | Rule::Begmodephrase { name, .. }
+                        | Rule::Endmodephrase {
+                            name,
+                            position: Position::Before,
+                            ..
+                        },
+                    ) => rest.chars().nth(t.length()).is_some_and(|c| {
+                        self.backward_mode_dots
+                            .get(name)
+                            .is_some_and(|dots| dots.contains(&c))
+                    }),
+                    Some(
+                        Rule::Endmodeword { name, .. }
+                        | Rule::Endmode { name, .. }
+                        | Rule::Endmodephrase {
+                            name,
+                            position: Position::After,
+                            ..
+                        },
+                    ) => prev_cell.is_some_and(|c| {
+                        self.backward_mode_dots
+                            .get(name)
+                            .is_some_and(|dots| dots.contains(&c))
+                    }),
+                    _ => true,
+                });
             }
 
             // Backward, an `endcapsphrase` or `endcaps` is read only where a capitals
@@ -4226,5 +4368,99 @@ mod tests {
         )
         .unwrap();
         assert_eq!(table.translate("⠠⠁"), "ba");
+    }
+
+    #[test]
+    fn backward_mode_indicators_are_dropped_next_to_a_mode_cell() {
+        // see liblouis/liblouis#2126 (`tests/yaml/mode_indicators.yaml`)
+        let rules = [
+            parse_rule("space \\s 0"),
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase b 12"),
+            parse_rule("lowercase а 1"),
+            parse_rule("lowercase б 12"),
+            parse_rule("lowercase c 14"),
+            parse_rule("attribute cyrillic аб"),
+            parse_rule("modeletter cyrillic 4"),
+            parse_rule("begmodeword cyrillic 45"),
+            parse_rule("endmodeword cyrillic 456"),
+            parse_rule("begmode cyrillic 46"),
+            parse_rule("endmode cyrillic 5"),
+            parse_rule("begmodephrase cyrillic 56-56"),
+            parse_rule("endmodephrase cyrillic after 6-6"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table = PrimaryTable::compile(
+            &rules,
+            Direction::Backward,
+            TranslationStage::Main,
+            &context,
+        )
+        .unwrap();
+        assert_eq!(table.translate("⠈⠁⠃"), "ab");
+        assert_eq!(table.translate("⠘⠁⠃⠸⠁"), "aba");
+        assert_eq!(table.translate("⠨⠁⠃⠐⠁"), "aba");
+        assert_eq!(table.translate("⠰⠰⠁⠀⠃⠠⠠⠀⠁"), "a b a");
+        // not adjacent to a mode cell: left alone as undefined dots
+        assert_eq!(table.translate("⠈⠉"), "\\4/c");
+        assert_eq!(table.translate("⠘⠉"), "\\45/c");
+        // mode cell on the wrong side only: left alone
+        assert_eq!(table.translate("⠁⠈⠉"), "a\\4/c");
+        assert_eq!(table.translate("⠁⠨⠉"), "a\\46/c");
+        assert_eq!(table.translate("⠉⠸⠁"), "c\\456/a");
+        assert_eq!(table.translate("⠉⠐⠁"), "c\\5/a");
+        assert_eq!(table.translate("⠁⠀⠉⠠⠠"), "a c\\6/\\6/");
+    }
+
+    #[test]
+    fn backward_endmodephrase_before_checks_following_cell() {
+        let rules = [
+            parse_rule("space \\s 0"),
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase b 12"),
+            parse_rule("lowercase а 1"),
+            parse_rule("lowercase б 12"),
+            parse_rule("lowercase c 14"),
+            parse_rule("attribute cyrillic аб"),
+            parse_rule("begmodephrase cyrillic 56-56"),
+            parse_rule("endmodephrase cyrillic before 6-6"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table = PrimaryTable::compile(
+            &rules,
+            Direction::Backward,
+            TranslationStage::Main,
+            &context,
+        )
+        .unwrap();
+        assert_eq!(table.translate("⠰⠰⠁⠀⠃⠀⠠⠠⠁"), "a b a");
+        assert_eq!(table.translate("⠁⠠⠠⠉"), "a\\6/\\6/c");
+    }
+
+    #[test]
+    fn backward_mode_indicator_yields_to_always_rule_on_same_dots() {
+        let rules = [
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase а 1"),
+            parse_rule("lowercase c 14"),
+            parse_rule("punctuation ; 56"),
+            parse_rule("attribute cyrillic а"),
+            parse_rule("modeletter cyrillic 56"),
+            parse_rule("begmodephrase cyrillic 56-56"),
+            parse_rule("nofor always X 56-56"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table = PrimaryTable::compile(
+            &rules,
+            Direction::Backward,
+            TranslationStage::Main,
+            &context,
+        )
+        .unwrap();
+        // multi-cell `always` beats `begmodephrase` on the same cells
+        assert_eq!(table.translate("⠰⠰⠁"), "Xa");
+        // single-cell `modeletter` beats `punctuation` before a mode cell, not otherwise
+        assert_eq!(table.translate("⠰⠁"), "a");
+        assert_eq!(table.translate("⠰⠉"), ";c");
     }
 }
