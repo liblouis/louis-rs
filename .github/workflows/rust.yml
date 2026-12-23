@@ -23,3 +23,5 @@ jobs:
     # louis-cli turns the feature tables on, so only the library alone is without it
     - name: Run tests without the bundled tables
       run: cargo test -p louis-rs --verbose
+    - name: Check formatting
+      run: cargo fmt --all --check
