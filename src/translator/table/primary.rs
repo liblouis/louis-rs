@@ -585,10 +585,6 @@ impl PrimaryTable {
                 EndWordScanner::compile(rules),
             ),
         };
-        // backward, an `always` rule on a cell outranks a `prepunc` or `postpunc` rule on it.
-        // liblouis decides by table order, and tables put the `always` rule first to override
-        // the punctuation (`pu-in-g1.utb`: "needed to override ! in en-in-g1.ctb"); without
-        // this the word-boundary transition would give the punctuation rule the higher weight
         // liblouis looks for a character's own rules before it derives it from a `base`
         // rule, so a character defined in its own right translates by that definition,
         // whatever the order; the `base` rule only adds its class
@@ -607,18 +603,6 @@ impl PrimaryTable {
                 | Rule::Math { character, .. }
                 | Rule::Hyphen { character, .. }
                 | Rule::Decpoint { character, .. } => Some(*character),
-                _ => None,
-            })
-            .collect();
-        let always_cells: HashSet<String> = rules
-            .iter()
-            .filter_map(|rule| match &rule.rule {
-                Rule::Always {
-                    dots: Braille::Explicit(dots),
-                    ..
-                } if dots.len() == 1 && rule.rule.is_direction(Direction::Backward) => {
-                    Some(dots.to_string())
-                }
                 _ => None,
             })
             .collect();
@@ -1726,16 +1710,12 @@ impl PrimaryTable {
                     );
                 }
                 Rule::Prepunc { chars, dots, .. } | Rule::Postpunc { chars, dots, .. } => {
-                    let outranked = direction == Direction::Backward
-                        && always_cells.contains(&dots.to_string());
                     // are all the characters punctuation?
-                    if !outranked
-                        && chars.chars().all(|c| {
-                            ctx.character_classes
-                                .get(&CharacterClass::Punctuation)
-                                .is_some_and(|class| class.contains(&c))
-                        })
-                    {
+                    if chars.chars().all(|c| {
+                        ctx.character_classes
+                            .get(&CharacterClass::Punctuation)
+                            .is_some_and(|class| class.contains(&c))
+                    }) {
                         // Forward, eligibility isn't a fixed-position lookaround (see
                         // `PunctuationConstrainer`), so the trie itself imposes no boundary;
                         // `trace()` gates it. Backward, a word must begin before a `prepunc`
@@ -3142,6 +3122,32 @@ mod tests {
             PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
                 .unwrap();
         assert_eq!(table.translate("\"a\""), "⠦⠁⠴");
+    }
+
+    #[test]
+    fn backward_postpunc_and_always_on_a_cell_go_by_definition_order() {
+        let translate = |first: &str, second: &str| {
+            let rules = [
+                parse_rule("lowercase a 1"),
+                parse_rule("punctuation ( 23678"),
+                parse_rule("punctuation ) 35678"),
+                parse_rule(first),
+                parse_rule(second),
+            ];
+            let rules = crate::parser::in_definition_order(&rules);
+            let context = TableContext::compile(&rules).unwrap();
+            PrimaryTable::compile(
+                &rules,
+                Direction::Backward,
+                TranslationStage::Main,
+                &context,
+            )
+            .unwrap()
+            .translate("⠶⠁⠶")
+        };
+        assert_eq!(translate("postpunc ) 2356", "always ( 2356"), "(a)");
+        // as pu-in-g1.utb overrides the punctuation it includes later
+        assert_eq!(translate("always ( 2356", "postpunc ) 2356"), "(a(");
     }
 
     #[test]

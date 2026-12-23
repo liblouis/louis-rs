@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+### Fixed
+- Back-translating, a `prepunc` or `postpunc` rule is no longer ignored when
+  an `always` rule uses the same cell: the one defined first wins, as in
+  liblouis (liblouis/liblouis#2192).
+
 ## [0.4.4] - 2026-12-23
 
 ### Added
