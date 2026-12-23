@@ -56,6 +56,9 @@ The numbers, for liblouis at ed4d873d (after 3.39.0) unless noted:
 - Who does not use the bundled tables should not take on their licences
   or their size.
 - No language is left out for reasons of packaging.
+- There is one source for the tables and as few copies of it as
+  possible. A copy can be out of date or not match the engine, and a fix
+  made in it does not reach the others.
 - Every table goes through the parser, so a corrupt or hostile input can
   do no more than a bad table file can today.
 - The public API stays small.
