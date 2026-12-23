@@ -257,12 +257,13 @@ liblouis checkout.
 
 *** Not covered
 
-- Python :: louis-py compiles ~louis-rs~ into its wheel, so it can turn on
-  the ~tables~ feature and offer the bundled tables in Python. As a wheel
-  is built already, louis-py decides that for all its users, with the
-  size and the licences that come with it. A package with the tables as
-  files is the alternative, as louis-py also takes a search path. Which
-  of the two is up to louis-py.
+- Python :: a Python package can't offer Cargo features to its users, as
+  they are fixed when the wheel is built. louis-py therefore takes the
+  tables from a Python package of their own, ~louis-tables~, which is
+  installed on request (~louis-py[tables]~). It is built from
+  ~louis-tables/tables~ and has the version of the ~louis-rs~ release it
+  comes from, so it is not maintained separately. For this, that folder
+  stays a folder of plain text files, with the m4 tables expanded.
 - The C API ([[file:0023-c-api.org][ADR-0023]]) :: a callback that serves as a provider can be added
   when an application asks for it.
 - Braille ASCII :: which character stands for which cell in a BRF file is
