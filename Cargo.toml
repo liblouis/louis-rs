@@ -3,7 +3,7 @@ members = ["louis-cli", "louis-tables"]
 default-members = [".", "louis-cli"]
 
 [workspace.package]
-version = "0.4.3"
+version = "0.4.4"
 
 [package]
 name = "louis-rs"
@@ -30,7 +30,7 @@ tables = ["dep:louis-tables"]
 
 [dependencies]
 # exactly this version, so that the engine knows the opcodes the tables use
-louis-tables = { path = "louis-tables", version = "=0.4.3", optional = true }
+louis-tables = { path = "louis-tables", version = "=0.4.4", optional = true }
 rustc-hash = "2"
 thiserror = "2"
 search_path = "0.1.4"

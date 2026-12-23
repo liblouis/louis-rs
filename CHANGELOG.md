@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+## [0.4.4] - 2026-12-23
+
 ### Added
 - `TableProvider`, a trait to supply the text of tables by name, for an
   application that carries its tables with it. `Translator::with_provider`
@@ -1067,7 +1069,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 -   Make it clear that the library API is unstable.
 
 <!-- next-url -->
-[Unreleased]: https://github.com/liblouis/louis-rs/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/liblouis/louis-rs/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/liblouis/louis-rs/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/liblouis/louis-rs/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/liblouis/louis-rs/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/liblouis/louis-rs/compare/v0.4.0...v0.4.1

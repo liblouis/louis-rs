@@ -491,7 +491,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "louis-cli"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "clap",
  "env_logger",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "louis-rs"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "criterion",
  "enumset",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "louis-tables"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "miniz_oxide",
 ]
