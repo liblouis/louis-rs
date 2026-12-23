@@ -34,6 +34,8 @@ Backward (braille to text) runs the same stages in reverse order, the display ta
    per liblouis opcode, wrapped in an `AnchoredRule` that remembers its file, line and
    definition order. `include`s are expanded as the files are read, and hyphenation
    dictionaries are parsed into a rule too, so nothing after parsing touches the filesystem.
+   The parser reads tables through a `TableSource` (`table_provider.rs`): a search path, or a
+   `TableProvider` such as `BundledTables`, the tables of the `tables` feature.
 2. **`TableContext`** (`translator/table.rs`): a first pass over all the rules collects what
    other rules need to look up: the character definitions (character to dots), the
    character classes (`letter`, `digit`, custom `attribute`s, ...), the same classes over

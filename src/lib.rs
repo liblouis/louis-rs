@@ -18,6 +18,11 @@ directories listed in the `LOUIS_TABLE_PATH` environment variable, and
 that carries its tables with it implements [`TableProvider`] and uses
 [`Translator::with_provider`].
 
+With the feature `tables`, the liblouis tables are built into the binary, about 3 MB.
+`BundledTables` is the provider for them, and `metadata::Index::bundled` finds them by their
+metadata. Some of these tables are LGPL-3.0-or-later. A patch release may bring newer tables
+that translate differently; semantic versioning covers the API, not the braille.
+
 ```no_run
 use louis::{Direction, Translator};
 
@@ -80,6 +85,8 @@ pub use braille_encoding::{BrailleEncoding, Encoder};
 pub use emphasis::{Emphasis, EmphasisSpan};
 pub use parser::{Direction, SyntaxError, TableError};
 use search_path::SearchPath;
+#[cfg(feature = "tables")]
+pub use table_provider::BundledTables;
 pub use table_provider::TableProvider;
 use table_provider::TableSource;
 use translator::TranslationPipeline;

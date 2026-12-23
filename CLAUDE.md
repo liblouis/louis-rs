@@ -48,6 +48,9 @@ cargo run -- <command>
 # Run all unit tests in the codebase
 cargo test
 
+# Also test the bundled tables (feature `tables`)
+cargo test --workspace --all-features
+
 # Run tests with output
 cargo test -- --nocapture
 
@@ -120,6 +123,8 @@ Other modules: `src/hyphenation.rs` reads `.dic` files; `src/emphasis.rs` turns 
 typeform into emphasis spans.
 
 The repository is a workspace (ADR-0019). The root package `louis-rs` is the library;
+`louis-tables/` holds the liblouis tables for its `tables` feature (ADR-0029), a copy made by
+`louis-tables/copy-tables-from-liblouis.sh`: never edit a table there, fix it in liblouis;
 `louis-cli/` is the `louis` CLI (`check-table`, `translate`, `trace`, `check`, `query`), with
 `louis-cli/src/test.rs` and `louis-cli/src/yaml.rs` running liblouis's YAML tests. The
 table index (`src/metadata.rs`, finding tables by their `#+key: value` metadata) is public

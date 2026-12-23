@@ -4,10 +4,11 @@
 //! answers a [`Query`] with the tables to give to a [`Translator`](crate::Translator):
 //!
 //! ```no_run
-//! use louis::{Direction, Translator, metadata::Index};
+//! use louis::{Direction, Translator, metadata::{Index, Query}};
 //!
 //! let index = Index::new()?;
-//! let tables = index.find(&"language:de-CH grade:2".parse()?);
+//! let query: Query = "language:de-CH grade:2".parse()?;
+//! let tables = index.find(&query);
 //! let best = tables.first().ok_or("no table found")?;
 //! let translator = Translator::new(&[best], Direction::Forward)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -234,6 +235,32 @@ impl Index {
         Self::build(&SearchPath::from(search_path))
     }
 
+    /// Index the tables that come with louis-rs, to load from
+    /// [`BundledTables`](crate::BundledTables) (feature `tables`).
+    ///
+    /// Tables have no directory there, so [`Self::find`] returns their names, such as
+    /// `de-g2.ctb`.
+    ///
+    /// ```
+    /// use louis::{BundledTables, Direction, Translator, metadata::{Index, Query}};
+    ///
+    /// let index = Index::bundled();
+    /// let query: Query = "language:de grade:2".parse()?;
+    /// let tables = index.find(&query);
+    /// let best = tables.first().ok_or("no table found")?;
+    /// let translator = Translator::with_provider(&[best], Direction::Forward, &BundledTables)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[cfg(feature = "tables")]
+    pub fn bundled() -> Self {
+        let tables = louis_tables::headers().iter();
+        Self(
+            tables
+                .filter_map(|(name, header)| Table::new(name.into(), header))
+                .collect(),
+        )
+    }
+
     /// The tables matching the query, best match first, like liblouis's `lou_findTables`.
     ///
     /// A table matches if it contradicts none of the query's pairs and matches more of them
@@ -245,7 +272,7 @@ impl Index {
     /// those closest in language, then those for the fewest languages, then those with the
     /// fewest keys the query doesn't ask for. Tables equal in all that are sorted by path.
     ///
-    /// The paths are absolute, also for a relative search path, so that
+    /// The paths of files are absolute, also for a relative search path, so that
     /// [`Translator::new`](crate::Translator::new) finds the tables by them.
     pub fn find(&self, query: &Query) -> Vec<&Path> {
         let query: Vec<_> = query.0.iter().flat_map(|(k, v)| normalize(k, v)).collect();

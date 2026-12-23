@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   application that carries its tables with it. `Translator::with_provider`
   and `BrailleEncoding::with_provider` read the tables, and what they
   include, from one (#61).
+- The feature `tables` builds the liblouis tables into the binary, about
+  3 MB. `BundledTables` is the `TableProvider` for them and
+  `metadata::Index::bundled` finds them by their metadata. They are the
+  tables of liblouis 3.40.0, less the `hyph_*.dic`, and in a crate of
+  their own, `louis-tables`, as some are LGPL-3.0-or-later. From now on a
+  patch release may bring newer tables that translate differently (#61).
 
 ### Changed
 - `metadata::Index::find` returns the best match first and finds more

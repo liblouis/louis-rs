@@ -86,8 +86,8 @@ For distributing the tables:
 ** Decision Outcome
 
 Proposed: Trait, and Feature with a data crate. The two parts are
-independent: the trait is useful without the bundled tables. It is
-implemented; the feature is not.
+independent: the trait is useful without the bundled tables. Both are
+implemented.
 
 An application that uses the bundled tables turns on the ~tables~ feature:
 
@@ -102,11 +102,12 @@ application finds a table by its metadata and passes ~BundledTables~ as
 the place to load it from, where it would otherwise give a search path:
 
 #+begin_src rust
-  use louis::{BundledTables, Direction, Translator, metadata::Index};
+  use louis::{BundledTables, Direction, Translator, metadata::{Index, Query}};
 
   // which of the bundled tables suits best?
   let index = Index::bundled();
-  let found = index.find(&"language:de grade:2".parse()?);
+  let query: Query = "language:de grade:2".parse()?;
+  let found = index.find(&query);
   let best = found.first().ok_or("no table found")?;
 
   // load it, and the tables it includes, from the bundled tables
@@ -208,8 +209,8 @@ semver; its README says so.
   a file ([[file:0035-metadata-matching.org][ADR-0035]]). The ~#-~ lines hold what is not matched by a query,
   such as the name to display in a list of tables; ~louis::metadata~ does
   not read them yet ([[https://github.com/liblouis/louis-rs/issues/128][issue #128]]).
-- Checks :: CI runs the equivalent of ~louis check-table~ on every bundled
-  table. Tables that need a fix still open in liblouis are listed as known
+- Checks :: a test compiles every bundled ~.ctb~, ~.utb~ and ~.tbl~ in both
+  directions, as ~louis check-table~ does. Tables that need a fix still open in liblouis are listed as known
   failures: ~it-it-comp6.utb~ (liblouis#2196), ~th-g2.ctb~ (liblouis#2197)
   and ~ht-g1.utb~ (liblouis#2261).
 - Sync, while liblouis lives :: a script copies the files from a liblouis
@@ -222,6 +223,11 @@ semver; its README says so.
   commit, or in a repository of their own, included as a git submodule,
   so that table authors do not work in a Rust repository
   ([[https://github.com/liblouis/louis-rs/issues/61][issue #61]]). Applications are not affected by the answer.
+- What becomes of the two tables written with m4 macros,
+  ~nl-chardefs.uti.in~ and ~nl-NL-g0.utb.in~, once liblouis is retired. The
+  script that copies the tables expands them. Afterwards either the
+  macros and m4 are kept, or the expanded tables are maintained instead,
+  which needs no further tool.
 - Building in only some languages. [[https://github.com/liblouis/louis-rs/issues/61][Issue #61]] has a proposal for one
   Cargo feature per language, and the figures. An application can only
   turn on features of its direct dependencies, so ~louis-rs~ would have to

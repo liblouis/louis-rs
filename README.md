@@ -114,6 +114,22 @@ let translator = Translator::new(&["en-us-g2.ctb"], Direction::Forward)?;
 assert_eq!(translator.translate("It's about the blind"), "⠠⠭⠄⠎⠀⠁⠃⠀⠮⠀⠃⠇");
 ```
 
+This looks the table up in `LOUIS_TABLE_PATH`. With the feature `tables` the
+liblouis tables are built into your program instead, which adds about 3 MB:
+
+    $ cargo add louis-rs --features tables
+
+```rust
+use louis::{BundledTables, Direction, Translator};
+
+let translator =
+    Translator::with_provider(&["en-us-g2.ctb"], Direction::Forward, &BundledTables)?;
+```
+
+A patch release may bring newer tables that translate differently: semantic
+versioning covers the API, not the braille. If your output must not change, pin
+an exact version.
+
 The [API documentation](https://docs.rs/louis-rs) has the rest.
 
 From other languages: Python with [louis-py](https://github.com/liblouis/louis-py), C
@@ -152,3 +168,7 @@ Copyright (C) 2023-2026 Swiss Library for the Blind, Visually Impaired
 and Print Disabled
 
 Licensed under LGPL-2.1-or-later. See [LICENSE](LICENSE).
+
+The liblouis tables in `louis-tables/`, which the feature `tables` builds in, have
+their own licences: most are LGPL-2.1-or-later, ten are LGPL-3.0-or-later. See
+[louis-tables/README.md](louis-tables/README.md).

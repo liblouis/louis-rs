@@ -42,6 +42,29 @@ pub trait TableProvider {
     fn table(&self, name: &str) -> Option<String>;
 }
 
+/// The liblouis tables that come with louis-rs, built into the binary (feature `tables`).
+///
+/// [`Index::bundled`](crate::metadata::Index::bundled) finds them by their metadata.
+///
+/// ```
+/// use louis::{BundledTables, Direction, Translator};
+///
+/// let translator =
+///     Translator::with_provider(&["en-us-g1.ctb"], Direction::Forward, &BundledTables)?;
+/// assert_eq!(translator.translate("hello world"), "⠓⠑⠇⠇⠕⠀⠺⠕⠗⠇⠙");
+/// # Ok::<(), louis::Error>(())
+/// ```
+#[cfg(feature = "tables")]
+#[derive(Debug, Clone, Copy)]
+pub struct BundledTables;
+
+#[cfg(feature = "tables")]
+impl TableProvider for BundledTables {
+    fn table(&self, name: &str) -> Option<String> {
+        louis_tables::get(name)
+    }
+}
+
 /// What the parser reads tables through: a search path or a [`TableProvider`].
 ///
 /// Not public API. That [`SearchPath`] implements it, and not `TableProvider`, keeps the

@@ -1,5 +1,5 @@
 [workspace]
-members = ["louis-cli"]
+members = ["louis-cli", "louis-tables"]
 default-members = [".", "louis-cli"]
 
 [workspace.package]
@@ -21,7 +21,16 @@ include = ["src/**/*.rs", "README.md", "CHANGELOG.md", "LICENSE"]
 name = "louis"
 path = "src/lib.rs"
 
+[package.metadata.docs.rs]
+features = ["tables"]
+
+[features]
+# the liblouis tables, built into the binary: BundledTables and Index::bundled
+tables = ["dep:louis-tables"]
+
 [dependencies]
+# exactly this version, so that the engine knows the opcodes the tables use
+louis-tables = { path = "louis-tables", version = "=0.4.3", optional = true }
 rustc-hash = "2"
 thiserror = "2"
 search_path = "0.1.4"
@@ -31,6 +40,11 @@ smallvec = "1"
 
 [dev-dependencies]
 criterion = "0.8"
+rayon = "1.12.0"
+
+[[test]]
+name = "bundled_tables"
+required-features = ["tables"]
 
 [[bench]]
 name = "translate"

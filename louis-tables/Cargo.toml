@@ -1,0 +1,23 @@
+[package]
+name = "louis-tables"
+# released together with louis-rs, which requires exactly this version (ADR-0029)
+version.workspace = true
+edition = "2024"
+description = "The liblouis braille tables, for the `tables` feature of louis-rs"
+repository = "https://github.com/liblouis/louis-rs"
+readme = "README.md"
+license = "LGPL-2.1-or-later AND LGPL-3.0-or-later"
+keywords = ["braille", "liblouis", "accessibility"]
+categories = ["accessibility"]
+include = ["src/**/*.rs", "build.rs", "tables/*", "README.md", "LICENSE-*"]
+
+[dependencies]
+miniz_oxide = "0.9"
+
+[build-dependencies]
+miniz_oxide = "0.9"
+
+# The changelog and the v{{version}} tag belong to the library; the crates share a version.
+[package.metadata.release]
+pre-release-replacements = []
+tag = false
