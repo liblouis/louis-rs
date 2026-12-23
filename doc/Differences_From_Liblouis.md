@@ -39,6 +39,10 @@ That first step belongs to the command line tool. The library resolves names
 against the search path it is handed and nothing else, so an application owning
 its own tables passes their directories to `Translator::with_search_path`.
 
+The library can also do without directories, which liblouis cannot: with the feature
+`tables` the liblouis tables are built in (`BundledTables`), and an application can
+supply the text of its own tables through a `TableProvider`.
+
 **Migration path:** none yet. Rename `LOUIS_TABLEPATH` to `LOUIS_TABLE_PATH`,
 replace its commas with colons, and name the install directory explicitly if you
 relied on it. louis-rs does not yet notice a `LOUIS_TABLEPATH` it is ignoring;

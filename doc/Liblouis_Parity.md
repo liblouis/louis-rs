@@ -97,7 +97,7 @@ what BRLTTY and TalkBack need; its README lists what is missing.
 | `lou_getEmphClasses`, `lou_getTypeformForEmphClass`   | `Translator::emphasis_classes`; spans name their class, so no typeform bits are needed           |
 | `lou_compileString`                                   | `Translator::from_table_source` compiles a whole table from a string; no adding rules to a table already loaded |
 | `lou_checkTable`                                      | `Translator::new` returns the error; `louis check-table` on the command line                    |
-| `lou_setDataPath`, `lou_registerTableResolver`        | `Translator::with_search_path`; there's no resolver callback                                   |
+| `lou_setDataPath`, `lou_registerTableResolver`        | `Translator::with_search_path`, or `Translator::with_provider` with a `TableProvider`, which returns a table's text rather than its path ([ADR-0029](adr/0029-shipping-tables.org)) |
 | `lou_findTable`, `lou_findTables`, `lou_indexTables`  | `louis::metadata::Index`; ranks tables by a simpler rule with the same results but for `unicode-range` ([ADR-0035](adr/0035-metadata-matching.org)) |
 | `lou_getTableInfo`, `lou_listTables`                  | Missing                                                                                        |
 | `lou_hyphenate`, `lou_translatePrehyphenated`         | Missing. `lou_hyphenate` is waiting for a user, see [ADR-0022](adr/0022-hyphenate-chartodots-dotstochar.org); hyphenation inside translation (`nocross`) works |

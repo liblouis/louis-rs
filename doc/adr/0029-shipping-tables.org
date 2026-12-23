@@ -2,9 +2,9 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* PROPOSED ADR-0029: Ship the liblouis tables behind a feature of louis-rs, in a crate of their own
+* ACCEPTED ADR-0029: Ship the liblouis tables behind a feature of louis-rs, in a crate of their own
 - Deciders :: CE
-- Date :: [2026-12-22 Tue]
+- Date :: [2026-12-23 Wed]
 
 Technical Story: [[https://github.com/liblouis/louis-rs/issues/61][issue #61]], [[https://github.com/liblouis/louis-rs/pull/10][PR #10]]
 
@@ -85,7 +85,8 @@ For distributing the tables:
 
 ** Decision Outcome
 
-Proposed: Trait, and Feature with a data crate. The two parts are
+Chosen options: Trait, and Feature with a data crate, as together they
+meet all the decision drivers. The two parts are
 independent: the trait is useful without the bundled tables. Both are
 implemented.
 

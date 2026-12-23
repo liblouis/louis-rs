@@ -243,12 +243,10 @@ risk is the one above: assistant output that reproduces liblouis code.
   ten are LGPL-3.0-or-later (~Es-Es-G0.utb~, ~et-g0.utb~,
   ~is-chardefs6.cti~, ~is-chardefs8.cti~, ~pt-pt-g2.ctb~, ~sr-Cyrl.ctb~,
   ~sr-common.cti~, ~sr-cyrletters.cti~, ~sr-g1.ctb~,
-  ~sr-latletters.cti~). louis-rs bundles none today. A
-  ~louis-tables~ crate ([[file:0029-shipping-tables.org][ADR-0029]]) would carry their licence;
-  ~louis-rs~ depends on it only with the ~tables~ feature on. Should the
-  tables move into the louis-rs repository when liblouis is retired, the
-  repository would carry two licences, one for the code and one for the
-  tables.
+  ~sr-latletters.cti~). They are in a crate of their own, ~louis-tables~,
+  which carries both licences; ~louis-rs~ depends on it only with the
+  ~tables~ feature on ([[file:0029-shipping-tables.org][ADR-0029]]). So the repository has one licence for
+  the code and others for the tables.
 
 ** Decision Drivers
 
@@ -290,7 +288,8 @@ steps, in order:
    Software Freedom Conservancy in the course of [[https://github.com/liblouis/louis-rs/issues/14][issue #14]], and an
    answer from its lawyer is pending; it may also cover whether the
    anti-tivoization terms of LGPL-3.0 reach the LGPL-3.0 tables when an
-   app store application loads them at run time.
+   app store application loads them at run time, or has them built in
+   with the ~tables~ feature.
 
 ** Pros and Cons of the Options
 

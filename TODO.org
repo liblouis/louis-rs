@@ -2,8 +2,9 @@
 - [ ] Let a ~Translator~ be built from a metadata query, as liblouis
   allows
   - ~louis::metadata::Index~ is public library API now, built from
-    ~LOUIS_TABLE_PATH~ (~Index::new~) or from the caller's directories
-    (~Index::with_search_path~).
+    ~LOUIS_TABLE_PATH~ (~Index::new~), from the caller's directories
+    (~Index::with_search_path~) or from the bundled tables
+    (~Index::bundled~).
   - ~Index::find~ returns the best match first, see
     [[file:doc/adr/0035-metadata-matching.org][ADR-0035]]. liblouis means to replace table file names with such
     queries in the long run.

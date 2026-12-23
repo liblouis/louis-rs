@@ -44,7 +44,8 @@ The most useful contribution after a report is the understanding behind a fix:
 
 Sometimes the problem is in the table, not in louis-rs. liblouis's tables live
 in the [liblouis repository](https://github.com/liblouis/liblouis), and a fix
-there helps every user of both.
+there helps every user of both. The files in `louis-tables/tables/` are a copy:
+please don't change them here.
 
 ## Code
 
@@ -71,7 +72,7 @@ Before you open it, run:
 ```sh
 cargo fmt
 cargo clippy
-cargo test
+cargo test --workspace --all-features
 export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
 cargo run --release -- check ~/src/liblouis/tests/braille-specs/*.yaml ~/src/liblouis/tests/yaml/*.yaml
 ```
