@@ -19,8 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   tables of liblouis 3.40.0, less the `hyph_*.dic`, and in a crate of
   their own, `louis-tables`, as some are LGPL-3.0-or-later. From now on a
   patch release may bring newer tables that translate differently (#61).
+- The `louis` command comes with the liblouis tables. It uses them if
+  `LOUIS_TABLE_PATH` is not set, after the current directory, so it works
+  right after `cargo install louis-cli`. `louis check` still takes all
+  tables from `LOUIS_TABLE_PATH`.
 
 ### Changed
+- `louis query` without `LOUIS_TABLE_PATH` searches the tables that come
+  with it instead of the current directory.
 - `metadata::Index::find` returns the best match first and finds more
   tables: one for a more general language, such as `de` for
   `language:de-CH`, and one that says nothing about a key of the query.

@@ -217,6 +217,16 @@ semver; its README says so.
 - Sync, while liblouis lives :: a script copies the files from a liblouis
   tag. Tables are not edited in the copy; a fix goes to liblouis.
 
+*** The ~louis~ command
+
+~louis-cli~ turns the feature on, so that ~louis~ works right after
+~cargo install~. It uses the bundled tables only if ~LOUIS_TABLE_PATH~ is
+not set, after the table's own directory and the current one. With
+~LOUIS_TABLE_PATH~ set the two are not mixed: a table that is not on it is
+an error, not silently another table of the same name. ~louis check~ takes
+all tables from ~LOUIS_TABLE_PATH~, as liblouis's tests belong to a
+liblouis checkout.
+
 *** Open questions
 
 - Where the tables are maintained once liblouis is retired: in this

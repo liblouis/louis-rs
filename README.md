@@ -7,7 +7,6 @@ translation algorithm are new, and the manual memory management behind most of
 liblouis's CVEs is gone.
 
 ```shell
-$ export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
 $ louis translate en-us-g2.ctb "It's about the blind"
 ⠠⠭⠄⠎⠀⠁⠃⠀⠮⠀⠃⠇
 ```
@@ -57,9 +56,8 @@ You need the [Rust tool chain](https://www.rust-lang.org/). Then:
 This installs the `louis` command. The library itself is the `louis-rs`
 crate.
 
-Point `LOUIS_TABLE_PATH` at a set of tables and translate something:
+The liblouis tables come with it, so you can translate something right away:
 
-    $ export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
     $ louis translate de-comp6.utb
     > Guten Tag
     ⠈⠛⠥⠞⠑⠝⠀⠈⠞⠁⠛
@@ -97,7 +95,12 @@ Point `LOUIS_TABLE_PATH` at a set of tables and translate something:
 and `query` finds tables by their metadata, best match first:
 
     $ louis query language:de contraction:full
-    ["[...]/liblouis/tables/de-g2.ctb", "[...]/liblouis/tables/de-g2-detailed.ctb"]
+    ["de-g2.ctb", "de-g2-detailed.ctb"]
+
+To use other tables, such as those of a liblouis checkout, list their directories in
+`LOUIS_TABLE_PATH`. The tables that come with `louis` are then not used:
+
+    $ export LOUIS_TABLE_PATH=~/src/liblouis/tables:~/src/liblouis
 
 Any other command runs the executable `louis-<command>` on the `PATH` with the
 remaining arguments, as git and cargo run their external subcommands, so tools
@@ -169,6 +172,7 @@ and Print Disabled
 
 Licensed under LGPL-2.1-or-later. See [LICENSE](LICENSE).
 
-The liblouis tables in `louis-tables/`, which the feature `tables` builds in, have
+The liblouis tables in `louis-tables/`, which the feature `tables` and the
+`louis` command build in, have
 their own licences: most are LGPL-2.1-or-later, ten are LGPL-3.0-or-later. See
 [louis-tables/README.md](louis-tables/README.md).

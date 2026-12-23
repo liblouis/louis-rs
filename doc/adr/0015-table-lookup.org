@@ -64,6 +64,8 @@ Resolution order in louis-rs is:
    This step is the CLI's alone; the library API resolves names against
    the search path it is handed and nothing else.
 2. Each entry of ~LOUIS_TABLE_PATH~, or ~.~ when it is unset.
+3. When it is unset, the tables built into the CLI ([[file:0029-shipping-tables.org][ADR-0029]]). This step
+   is the CLI's alone, too.
 
 Absolute names need no step of their own: ~PathBuf::push~ discards the
 accumulated directory when what it pushes is absolute, so ~find_file~
@@ -74,8 +76,7 @@ which only ~Translator::with_search_path~ can produce.
 Deliberately not replicated:
 
 - ~dataPath~ and ~programPath~. These are liblouis's install-location
-  fallbacks; louis-rs has no installed table corpus of its own to fall
-  back to.
+  fallbacks; louis-rs installs no tables as files.
 - The ~dir/liblouis/tables/name~ second form per search-path entry.
   Callers can name that directory directly.
 - Base resolution for a table *list*. liblouis resolves later entries of

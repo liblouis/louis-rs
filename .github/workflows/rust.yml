@@ -20,3 +20,6 @@ jobs:
       run: cargo build --workspace --verbose
     - name: Run tests
       run: cargo test --workspace --all-features --verbose
+    # louis-cli turns the feature tables on, so only the library alone is without it
+    - name: Run tests without the bundled tables
+      run: cargo test -p louis-rs --verbose

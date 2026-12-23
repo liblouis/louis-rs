@@ -104,6 +104,7 @@ pub mod internals {
             AnchoredRule, Direction, EscapingContext, ParseError, TableError, expand_includes,
             table, table_expanded_in, unescape,
         };
+        pub use crate::table_provider::TableSource;
     }
     pub mod translator {
         pub use crate::translator::{

@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
@@ -12,12 +13,11 @@ use clap::{Parser, Subcommand};
 use rayon::prelude::*;
 use search_path::SearchPath;
 
-use louis::Error;
-use louis::internals::parser::{self, AnchoredRule, Direction, TableError};
+use louis::internals::parser::{self, AnchoredRule, Direction, TableError, TableSource};
 use louis::internals::translator::{
     DisplayTable, ResolvedTranslation, TranslationPipeline, TranslationStage,
 };
-use louis::metadata;
+use louis::{BundledTables, Error, metadata};
 
 use crate::test::TestResult;
 
@@ -116,7 +116,8 @@ enum Commands {
         yaml_files: Vec<PathBuf>,
     },
     /// Find braille tables based on a metadata query. The tables are
-    /// searched in the the search path `LOUIS_TABLE_PATH`.
+    /// searched in the search path `LOUIS_TABLE_PATH`, or among the
+    /// tables that come with louis if it is not set.
     Query {
         /// Metadata search query in liblouis's syntax, e.g. `language:de grade:2`, either as
         /// one argument or as one argument per pair
@@ -132,6 +133,11 @@ enum Commands {
 #[derive(Debug, Parser)] // requires `derive` feature
 #[command(name = "louis")]
 #[command(about = "A command line tool to translate to and from Braille")]
+#[command(
+    after_help = "Tables are looked up in the directories in LOUIS_TABLE_PATH. If it is \
+not set, they are looked up in the current directory and then among the liblouis tables that \
+come with louis."
+)]
 #[command(author, version, long_about = None)] // Read from `Cargo.toml`
 struct Cli {
     #[command(subcommand)]
@@ -162,6 +168,36 @@ fn cli_search_path(table: &Path) -> SearchPath {
         search_path.prepend(dir.to_path_buf());
     }
     search_path
+}
+
+/// Whether to use the tables that come with louis: only without a `LOUIS_TABLE_PATH`. With one,
+/// a table that isn't on it is an error, not silently another table of the same name.
+fn use_bundled_tables() -> bool {
+    env::var_os("LOUIS_TABLE_PATH").is_none()
+}
+
+/// Where a table named on the command line, and the tables it includes, are read from.
+struct CliTables {
+    search_path: SearchPath,
+    /// Where to look for what is not on the search path
+    bundled: Option<BundledTables>,
+}
+
+impl CliTables {
+    fn new(table: &Path) -> Self {
+        Self {
+            search_path: cli_search_path(table),
+            bundled: use_bundled_tables().then_some(BundledTables),
+        }
+    }
+}
+
+impl TableSource for CliTables {
+    fn read(&self, file: &Path) -> Option<(PathBuf, io::Result<String>)> {
+        self.search_path
+            .read(file)
+            .or_else(|| self.bundled?.read(file))
+    }
 }
 
 /// The table is compiled in both directions, as a rule can be valid in one only.
@@ -247,12 +283,12 @@ fn pipeline(
     display: Option<&Path>,
     direction: Direction,
 ) -> Result<TranslationPipeline, Error> {
-    let rules = parser::table_expanded_in(table, &cli_search_path(table)).map_err(Error::Table)?;
+    let rules = parser::table_expanded_in(table, &CliTables::new(table)).map_err(Error::Table)?;
     let pipeline = TranslationPipeline::compile(&rules, direction)?;
     match display {
         Some(path) => {
             let rules =
-                parser::table_expanded_in(path, &cli_search_path(path)).map_err(Error::Table)?;
+                parser::table_expanded_in(path, &CliTables::new(path)).map_err(Error::Table)?;
             Ok(pipeline.with_display(DisplayTable::compile(&rules, direction)))
         }
         None => Ok(pipeline),
@@ -544,20 +580,27 @@ fn main() -> ExitCode {
             summary,
         } => check_yaml(yaml_files, summary),
         Commands::External(args) => external(&args),
-        Commands::Query { query } => match (query.join(" ").parse::<metadata::Query>(), index()) {
-            (Ok(query), Ok(index)) => {
-                println!("{:?}", index.find(&query));
-                ExitCode::SUCCESS
+        Commands::Query { query } => {
+            let index = if use_bundled_tables() {
+                Ok(metadata::Index::bundled())
+            } else {
+                metadata::Index::new()
+            };
+            match (query.join(" ").parse::<metadata::Query>(), index) {
+                (Ok(query), Ok(index)) => {
+                    println!("{:?}", index.find(&query));
+                    ExitCode::SUCCESS
+                }
+                (Err(e), _) => {
+                    eprintln!("Invalid query: {e}");
+                    ExitCode::FAILURE
+                }
+                (_, Err(e)) => {
+                    eprintln!("Could not index all tables: {e}");
+                    ExitCode::FAILURE
+                }
             }
-            (Err(e), _) => {
-                eprintln!("Invalid query: {e}");
-                ExitCode::FAILURE
-            }
-            (_, Err(e)) => {
-                eprintln!("Could not index all tables: {e}");
-                ExitCode::FAILURE
-            }
-        },
+        }
     }
 }
 
@@ -573,5 +616,23 @@ mod tests {
             search_path.iter().next(),
             Some(&PathBuf::from("/some/where"))
         );
+    }
+    #[test]
+    fn the_bundled_tables_come_after_the_search_path() {
+        let dir = env::temp_dir().join(format!("louis-cli-tables-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("en-us-g1.ctb"), "own").unwrap();
+        let tables = |bundled| CliTables {
+            search_path: SearchPath::from(dir.clone()),
+            bundled,
+        };
+        let read = |bundled, name| {
+            let (_, text) = tables(bundled).read(Path::new(name))?;
+            Some(text.unwrap())
+        };
+        assert_eq!(read(Some(BundledTables), "en-us-g1.ctb").unwrap(), "own");
+        assert!(read(Some(BundledTables), "en-us-g2.ctb").is_some());
+        assert!(read(None, "en-us-g2.ctb").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

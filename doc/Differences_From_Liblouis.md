@@ -35,7 +35,10 @@ table can include one sitting next to it without that directory being on
 $ louis check-table /some/where/top.utb   # finds an "include base.utb" next to it
 ```
 
-That first step belongs to the command line tool. The library resolves names
+Without a `LOUIS_TABLE_PATH`, `louis` looks in the current directory and then among the
+liblouis tables that come with it.
+
+These steps belong to the command line tool. The library resolves names
 against the search path it is handed and nothing else, so an application owning
 its own tables passes their directories to `Translator::with_search_path`.
 

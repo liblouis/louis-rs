@@ -51,6 +51,9 @@ cargo test
 # Also test the bundled tables (feature `tables`)
 cargo test --workspace --all-features
 
+# Test the library without them (louis-cli turns the feature on)
+cargo test -p louis-rs
+
 # Run tests with output
 cargo test -- --nocapture
 
