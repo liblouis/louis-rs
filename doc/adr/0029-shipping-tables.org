@@ -266,6 +266,15 @@ liblouis checkout.
   stays a folder of plain text files, with the m4 tables expanded.
 - The C API ([[file:0023-c-api.org][ADR-0023]]) :: a callback that serves as a provider can be added
   when an application asks for it.
+- WebAssembly :: louis-rs compiles for ~wasm32-unknown-unknown~ with and
+  without the feature (CI checks it with the feature), and translates
+  with the bundled tables there. As there is no filesystem, a search path finds nothing.
+  With all the bundled tables a module is about 3.6 MB, which suits an
+  installed application more than a web page that needs one language. A
+  page can download tables instead: ~table~ is synchronous and ~fetch~ is
+  not, so the provider holds the texts downloaded so far, and after a
+  ~TableError::NotFound~, or ~HyphenationNotFound~ for a ~.dic~ file, the page
+  downloads the missing file and compiles again. A package for JavaScript is a matter of its own.
 - Braille ASCII :: which character stands for which cell in a BRF file is
   a matter of ~BrailleEncoding~, not of where tables come from.
 

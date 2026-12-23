@@ -23,5 +23,9 @@ jobs:
     # louis-cli turns the feature tables on, so only the library alone is without it
     - name: Run tests without the bundled tables
       run: cargo test -p louis-rs --verbose
+    - name: Check that the library compiles for WebAssembly
+      run: |
+        rustup target add wasm32-unknown-unknown
+        cargo check -p louis-rs --lib --features tables --target wasm32-unknown-unknown --verbose
     - name: Check formatting
       run: cargo fmt --all --check
