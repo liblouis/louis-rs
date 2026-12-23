@@ -7,6 +7,7 @@ use search_path::SearchPath;
 use crate::{
     Direction, Error, TableError,
     parser::{self, AnchoredRule, Rule},
+    table_provider::{TableProvider, TableSource},
     translator::DisplayTable,
 };
 
@@ -49,6 +50,19 @@ impl BrailleEncoding {
         Self::load(table.as_ref(), &SearchPath::from(search_path))
     }
 
+    /// Like [`Self::new`], but getting the text of the table, and of the tables it includes,
+    /// from `provider` instead of from files.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::new`].
+    pub fn with_provider(
+        table: impl AsRef<Path>,
+        provider: &impl TableProvider,
+    ) -> Result<Self, Error> {
+        Self::load(table.as_ref(), provider)
+    }
+
     /// The encoding of display table source held in memory, which cannot include other
     /// tables.
     ///
@@ -66,8 +80,8 @@ impl BrailleEncoding {
         Ok(Self(rules))
     }
 
-    fn load(table: &Path, search_path: &SearchPath) -> Result<Self, Error> {
-        let rules = parser::table_expanded_in(table, search_path).map_err(Error::Table)?;
+    fn load(table: &Path, source: &impl TableSource) -> Result<Self, Error> {
+        let rules = parser::table_expanded_in(table, source).map_err(Error::Table)?;
         Ok(Self(rules))
     }
 

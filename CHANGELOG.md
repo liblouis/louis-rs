@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+- `TableProvider`, a trait to supply the text of tables by name, for an
+  application that carries its tables with it. `Translator::with_provider`
+  and `BrailleEncoding::with_provider` read the tables, and what they
+  include, from one (#61).
+
 ### Changed
 - `metadata::Index::find` returns the best match first and finds more
   tables: one for a more general language, such as `de` for

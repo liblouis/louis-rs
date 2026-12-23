@@ -85,9 +85,9 @@ For distributing the tables:
 
 ** Decision Outcome
 
-Proposed: Trait, and Feature with a data crate. Nothing is implemented
-yet. The two parts are independent: the trait is useful without the
-bundled tables, and comes first.
+Proposed: Trait, and Feature with a data crate. The two parts are
+independent: the trait is useful without the bundled tables. It is
+implemented; the feature is not.
 
 An application that uses the bundled tables turns on the ~tables~ feature:
 

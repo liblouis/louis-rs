@@ -14,7 +14,9 @@ are not covered.
 A [`Translator`] compiles a list of tables for one [`Direction`]; translating the other
 way takes a second translator. [`Translator::new`] looks the tables up in the
 directories listed in the `LOUIS_TABLE_PATH` environment variable, and
-[`Translator::with_search_path`] takes the directories as an argument.
+[`Translator::with_search_path`] takes the directories as an argument. An application
+that carries its tables with it implements [`TableProvider`] and uses
+[`Translator::with_provider`].
 
 ```no_run
 use louis::{Direction, Translator};
@@ -69,6 +71,7 @@ mod emphasis;
 mod hyphenation;
 pub mod metadata;
 mod parser;
+mod table_provider;
 mod translator;
 
 use std::path::{Path, PathBuf};
@@ -77,6 +80,8 @@ pub use braille_encoding::{BrailleEncoding, Encoder};
 pub use emphasis::{Emphasis, EmphasisSpan};
 pub use parser::{Direction, SyntaxError, TableError};
 use search_path::SearchPath;
+pub use table_provider::TableProvider;
+use table_provider::TableSource;
 use translator::TranslationPipeline;
 pub use translator::{
     CompileError, CompileErrorKind, TranslationMode, TranslationModes, TranslationOptions,
@@ -206,16 +211,30 @@ impl Translator {
         Self::compile_tables(tables, direction, &SearchPath::from(search_path))
     }
 
+    /// Like [`Self::new`], but getting the text of the tables, and of the tables they
+    /// include, from `provider` instead of from files.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::new`].
+    pub fn with_provider<P: AsRef<Path>>(
+        tables: &[P],
+        direction: Direction,
+        provider: &impl TableProvider,
+    ) -> Result<Self, Error> {
+        Self::compile_tables(tables, direction, provider)
+    }
+
     fn compile_tables<P: AsRef<Path>>(
         tables: &[P],
         direction: Direction,
-        search_path: &SearchPath,
+        source: &impl TableSource,
     ) -> Result<Self, Error> {
         let mut all_rules = Vec::new();
 
         for table_path in tables {
             let path = table_path.as_ref();
-            let rules = parser::table_expanded_in(path, search_path).map_err(Error::Table)?;
+            let rules = parser::table_expanded_in(path, source).map_err(Error::Table)?;
             all_rules.extend(rules);
         }
 

@@ -3,7 +3,6 @@
 use crate::collections::{HashMap, HashSet};
 use std::{
     ffi::OsStr,
-    fs::read_to_string,
     io,
     iter::Peekable,
     num::ParseIntError,
@@ -14,9 +13,8 @@ use std::{
 use enumset::enum_set;
 use enumset::{EnumSet, EnumSetType};
 
-use search_path::SearchPath;
-
 use crate::hyphenation::{self, HyphenationTable};
+use crate::table_provider::TableSource;
 
 pub use attribute::Attribute;
 pub use braille::{BrailleChar, BrailleChars};
@@ -2603,10 +2601,12 @@ pub enum TableError {
         /// Why it could not be read
         error: io::Error,
     },
-    /// A table is not on the search path
+    /// A table is not on the search path, or the
+    /// [`TableProvider`](crate::TableProvider) has none of that name
     #[error("cannot find table {0}")]
     NotFound(PathBuf),
-    /// A hyphenation table is not on the search path
+    /// A hyphenation table is not on the search path, or the
+    /// [`TableProvider`](crate::TableProvider) has none of that name
     #[error("hyphenation table {0} not found")]
     HyphenationNotFound(PathBuf),
     /// A hyphenation table was found but could not be read
@@ -2625,7 +2625,8 @@ pub enum TableError {
         /// What is wrong with it
         error: SyntaxError,
     },
-    /// Tables include each other in a cycle, listed in the order of inclusion
+    /// Tables include each other in a cycle, listed in the order of inclusion by the names
+    /// they are included by
     #[error("circular table inclusion detected: {0:?}")]
     CircularInclude(Vec<PathBuf>),
     /// A chain of includes is deeper than the given maximum
@@ -2750,64 +2751,56 @@ pub fn table(table: &str, path: Option<PathBuf>) -> Result<Vec<AnchoredRule>, Ve
     }
 }
 
-pub fn table_file(path: &Path) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
-    let text = read_to_string(path).map_err(|error| {
+/// Expands `file` and every table it includes, reading them from `source`. Where that comes
+/// from is the caller's business: the parser neither reads the environment nor adds directories
+/// of its own.
+pub fn table_expanded_in(
+    file: &Path,
+    source: &impl TableSource,
+) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
+    table_expanded_with(file, source, &[])
+}
+
+/// `chain` holds the name of every table currently being expanded, from the root down to (but
+/// not including) `file` -- i.e. the ancestor chain, not a global "already seen" set. This lets
+/// the same table be legitimately included multiple times from different branches (a diamond
+/// dependency, common for shared base tables) while still catching a table that includes itself,
+/// directly or transitively: each recursive call extends its own copy of the chain, so a sibling
+/// include never sees names pushed by another branch's descendants.
+///
+/// Names are enough, even where two of them stand for one table (`a.ctb` and `./a.ctb`): the
+/// tables of a cycle hold finitely many names, so one of them comes up again.
+fn table_expanded_with(
+    file: &Path,
+    source: &impl TableSource,
+    chain: &[PathBuf],
+) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
+    let (path, text) = source
+        .read(file)
+        .ok_or_else(|| vec![TableError::NotFound(file.into())])?;
+    let text = text.map_err(|error| {
         vec![TableError::NotReadable {
-            path: path.into(),
+            path: path.clone(),
             error,
         }]
     })?;
-    table(&text, Some(path.into()))
-}
-
-/// Expands `file` and every table it includes, looking names up in `search_path`. Where that
-/// search path comes from is the caller's business: the parser neither reads the environment nor
-/// adds directories of its own.
-pub fn table_expanded_in(
-    file: &Path,
-    search_path: &SearchPath,
-) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
-    table_expanded_with(file, search_path, &[])
-}
-
-/// `chain` holds the canonicalized path of every table currently being expanded, from the root
-/// down to (but not including) `file` -- i.e. the ancestor chain, not a global "already seen"
-/// set. This lets the same table be legitimately included multiple times from different
-/// branches (a diamond dependency, common for shared base tables) while still catching a table
-/// that includes itself, directly or transitively: each recursive call extends its own copy of
-/// the chain, so a sibling include never sees paths pushed by another branch's descendants.
-fn table_expanded_with(
-    file: &Path,
-    search_path: &SearchPath,
-    chain: &[PathBuf],
-) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
-    match search_path.find_file(file) {
-        Some(path) => {
-            let canonical = path.canonicalize().map_err(|error| {
-                vec![TableError::NotReadable {
-                    path: path.clone(),
-                    error,
-                }]
-            })?;
-            if chain.len() >= MAX_INCLUDE_DEPTH {
-                return Err(vec![TableError::IncludeTooDeep(MAX_INCLUDE_DEPTH)]);
-            }
-            if chain.contains(&canonical) {
-                let mut cycle = chain.to_vec();
-                cycle.push(canonical);
-                return Err(vec![TableError::CircularInclude(cycle)]);
-            }
-            let mut chain = chain.to_vec();
-            chain.push(canonical);
-            table_file(path.as_path()).and_then(|rules| expand_includes(rules, search_path, &chain))
-        }
-        None => Err(vec![TableError::NotFound(file.into())]),
+    if chain.len() >= MAX_INCLUDE_DEPTH {
+        return Err(vec![TableError::IncludeTooDeep(MAX_INCLUDE_DEPTH)]);
     }
+    let name = file.to_path_buf();
+    if chain.contains(&name) {
+        let mut cycle = chain.to_vec();
+        cycle.push(name);
+        return Err(vec![TableError::CircularInclude(cycle)]);
+    }
+    let mut chain = chain.to_vec();
+    chain.push(name);
+    expand_includes(table(&text, Some(path))?, source, &chain)
 }
 
 fn expand_include(
     rule: AnchoredRule,
-    search_path: &SearchPath,
+    source: &impl TableSource,
     chain: &[PathBuf],
 ) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
     match rule.rule {
@@ -2817,16 +2810,16 @@ fn expand_include(
                 // Hyphenation dictionaries are liblouis's own pattern-dictionary
                 // format (see the `hyphenation` module), not a translation table --
                 // parse them with their own parser and embed the result.
-                let resolved = search_path
-                    .find_file(path)
-                    .ok_or(vec![TableError::HyphenationNotFound(path.into())])?;
-                let source = read_to_string(&resolved).map_err(|error| {
+                let (resolved, text) = source
+                    .read(path)
+                    .ok_or_else(|| vec![TableError::HyphenationNotFound(path.into())])?;
+                let text = text.map_err(|error| {
                     vec![TableError::HyphenationNotReadable {
                         path: resolved.clone(),
                         error,
                     }]
                 })?;
-                let table = HyphenationTable::parse(&source).map_err(|error| {
+                let table = HyphenationTable::parse(&text).map_err(|error| {
                     vec![TableError::HyphenationSyntax {
                         path: resolved,
                         error: SyntaxError(SyntaxErrorKind::Hyphenation(error)),
@@ -2838,7 +2831,7 @@ fn expand_include(
                     rule.line,
                 )]);
             }
-            table_expanded_with(path, search_path, chain)
+            table_expanded_with(path, source, chain)
         }
         _ => Ok(vec![rule]),
     }
@@ -2880,12 +2873,12 @@ fn check_conflicting_rules(rules: &[AnchoredRule]) -> Result<(), Vec<TableError>
 /// `&[]`.
 pub fn expand_includes(
     rules: Vec<AnchoredRule>,
-    search_path: &SearchPath,
+    source: &impl TableSource,
     chain: &[PathBuf],
 ) -> Result<Vec<AnchoredRule>, Vec<TableError>> {
     let (rules, errors): (Vec<_>, Vec<_>) = rules
         .into_iter()
-        .map(|r| expand_include(r, search_path, chain))
+        .map(|r| expand_include(r, source, chain))
         .partition(Result::is_ok);
     let rules: Vec<_> = rules.into_iter().flat_map(Result::unwrap).collect();
     let errors: Vec<_> = errors.into_iter().flat_map(Result::unwrap_err).collect();
@@ -2903,6 +2896,7 @@ mod tests {
 
     use super::*;
     use enumset::enum_set;
+    use search_path::SearchPath;
 
     #[test]
     fn nocross() {
