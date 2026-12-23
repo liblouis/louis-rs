@@ -202,10 +202,12 @@ semver; its README says so.
 - Storage :: plain text in git, so that a change to a table shows as a
   diff. The build script compresses each file on its own, and
   only the one asked for is decompressed.
-- Metadata :: the build script collects the ~#+~ lines from the header of
-  each table, unparsed, so that building the index decompresses
-  nothing. ~louis::metadata~ parses them, as it does those of a file
-  ([[file:0035-metadata-matching.org][ADR-0035]]).
+- Metadata :: the build script collects the ~#+~ and ~#-~ lines from the
+  header of each table, unparsed, so that building the index
+  decompresses nothing. ~louis::metadata~ parses them, as it does those of
+  a file ([[file:0035-metadata-matching.org][ADR-0035]]). The ~#-~ lines hold what is not matched by a query,
+  such as the name to display in a list of tables; ~louis::metadata~ does
+  not read them yet ([[https://github.com/liblouis/louis-rs/issues/128][issue #128]]).
 - Checks :: CI runs the equivalent of ~louis check-table~ on every bundled
   table. Tables that need a fix still open in liblouis are listed as known
   failures: ~it-it-comp6.utb~ (liblouis#2196), ~th-g2.ctb~ (liblouis#2197)
