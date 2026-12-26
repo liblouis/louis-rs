@@ -2712,6 +2712,32 @@ mod tests {
     }
 
     #[test]
+    fn one_letter_forward_rules_use_exact_case_but_longer_rules_still_fold() {
+        let rules = [
+            parse_rule("space \\s 0"),
+            parse_rule("lowercase a 1"),
+            parse_rule("lowercase b 12"),
+            parse_rule("lowercase c 14"),
+            parse_rule("base uppercase A a"),
+            parse_rule("base uppercase B b"),
+            parse_rule("base uppercase C c"),
+            parse_rule("capsletter 6"),
+            parse_rule("nocontractsign 25"),
+            parse_rule("contraction c"),
+            parse_rule("word a 123"),
+            parse_rule("word B 134"),
+            parse_rule("word ab 45"),
+        ];
+        let context = TableContext::compile(&rules).unwrap();
+        let table =
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap();
+        assert_eq!(table.translate("a A b B"), "⠇⠀⠠⠁⠀⠃⠀⠠⠍");
+        assert_eq!(table.translate("c C"), "⠒⠉⠀⠠⠉");
+        assert_eq!(table.translate("ab Ab"), "⠘⠀⠠⠘");
+    }
+
+    #[test]
     fn computer_braille_has_no_nocross_contractions() {
         let rules = [
             parse_rule("lowercase a 1"),
@@ -3470,6 +3496,7 @@ mod tests {
             parse_rule("capsletter 6"),
             parse_rule("nocontractsign 56"),
             parse_rule("contraction b"),
+            parse_rule("contraction B"), // both forms are listed by en-ueb-g2.ctb
             parse_rule("contraction ab"),
         ];
         let context = TableContext::compile(&rules).unwrap();
