@@ -3,9 +3,16 @@ name: Release
 on:
   push:
     tags: [ "v*" ]
+  # builds the archives without uploading them
+  pull_request:
+    paths: [ ".github/workflows/release.yml" ]
+
+permissions:
+  contents: read
 
 jobs:
   github-release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
 
     permissions:
@@ -18,3 +25,49 @@ jobs:
         changelog: CHANGELOG.md
         title: louis-rs $version
         branch: main
+
+  louis-cli:
+    needs: github-release
+    # also runs when github-release is skipped
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ${{ matrix.os }}
+
+    permissions:
+      contents: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - target: x86_64-pc-windows-msvc
+          os: windows-latest
+        - target: aarch64-pc-windows-msvc
+          os: windows-11-arm
+        - target: x86_64-apple-darwin
+          os: macos-26-intel
+        - target: aarch64-apple-darwin
+          os: macos-26-intel
+        - target: x86_64-unknown-linux-musl
+          os: ubuntu-latest
+        - target: aarch64-unknown-linux-musl
+          os: ubuntu-26.04-arm
+
+    env:
+      # link the C runtime statically
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: taiki-e/upload-rust-binary-action@9c415d4c67bf4e6c1b9887d871740f1a1414200d # v1.31.0
+      with:
+        bin: louis
+        package: louis-cli
+        locked: true
+        target: ${{ matrix.target }}
+        build-tool: cargo
+        archive: louis-cli-$target
+        leading-dir: true
+        include: README.md,LICENSE,louis-tables/LICENSE-LGPL-3.0,louis-tables/LICENSE-GPL-3.0
+        dry-run: ${{ github.event_name == 'pull_request' }}
+        dry-run-intended: ${{ github.event_name == 'pull_request' }}

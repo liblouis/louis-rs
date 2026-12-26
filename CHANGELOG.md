@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+- Releases come with prebuilt `louis` binaries for Windows, macOS and Linux,
+  each for x86_64 and ARM64. They can be easily installed with
+  [`cargo binstall`](https://github.com/cargo-bins/cargo-binstall).
+
 ### Fixed
 - Back-translating, a `prepunc` or `postpunc` rule is no longer ignored when
   an `always` rule uses the same cell: the one defined first wins, as in
