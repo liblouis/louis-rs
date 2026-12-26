@@ -53,6 +53,12 @@ You need the [Rust tool chain](https://www.rust-lang.org/). Then:
 
     $ cargo install louis-cli
 
+There are also prebuilt binaries for Windows, macOS and Linux. Download one from the
+[releases page](https://github.com/liblouis/louis-rs/releases), or install it with
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall):
+
+    $ cargo binstall louis-cli
+
 This installs the `louis` command. The library itself is the `louis-rs`
 crate.
 
