@@ -162,6 +162,8 @@ impl TrieNode {
 #[derive(Default, Debug, Clone)]
 pub struct Trie {
     root: TrieNode,
+    /// Single-character forward rules are keyed by the actual input character, not its base.
+    exact_root: TrieNode,
     /// Character classes for the lookahead checks (`Transition::End`,
     /// `ClassConstraints::following`), which read the input after the match: text classes for
     /// forward translation, braille classes for backward.
@@ -193,6 +195,7 @@ impl Trie {
     pub fn new() -> Self {
         Trie {
             root: TrieNode::default(),
+            exact_root: TrieNode::default(),
             lookahead_classes: CharacterClasses::default(),
             lookbehind_classes: CharacterClasses::default(),
             case_sensitive: false,
@@ -344,8 +347,12 @@ impl Trie {
         let before = before.map(|t| self.resolve_transition(t, direction));
         let after = after.map(|t| self.resolve_transition(t, direction));
 
-        let mut current_node = &mut self.root;
         let mut length = from.chars().count();
+        let mut current_node = if direction == Direction::Forward && length == 1 {
+            &mut self.exact_root
+        } else {
+            &mut self.root
+        };
 
         // the lookbehind on `preceding` goes before the char transitions
         if !class_constraints.preceding.is_empty() {
@@ -405,14 +412,14 @@ impl Trie {
         ));
     }
 
-    fn find_translations_from_node(
+    fn find_translations_from_node<const EXACT: bool>(
         &self,
         input: &str,
         preceding: &str,
         node: &TrieNode,
         partial: bool,
-    ) -> Vec<ResolvedTranslation> {
-        let mut matching_rules = Vec::new();
+        matching_rules: &mut Vec<ResolvedTranslation>,
+    ) {
         let mut chars = input.chars();
 
         // add this node's translations to the list of matching rules
@@ -420,15 +427,17 @@ impl Trie {
         let c = chars.next();
         if let Some(c) = c {
             let bytes = c.len_utf8();
-            if let Some(node) = node.char_transition(self.lookup_char(c)) {
+            let key = if EXACT { c } else { self.lookup_char(c) };
+            if let Some(node) = node.char_transition(key) {
                 // lookbehind checks sit before the characters of a rule, so `preceding`
                 // needn't grow as they are consumed
-                matching_rules.extend(self.find_translations_from_node(
+                self.find_translations_from_node::<EXACT>(
                     &input[bytes..],
                     preceding,
                     node,
                     partial,
-                ));
+                    matching_rules,
+                );
             }
         }
         // Non-consuming checks: they look at the context of the match without consuming input
@@ -458,18 +467,21 @@ impl Trie {
                 ResolvedTransition::Character(_) => false,
             };
             if context_matches {
-                matching_rules.extend(
-                    self.find_translations_from_node(input, preceding, child_node, partial),
+                self.find_translations_from_node::<EXACT>(
+                    input,
+                    preceding,
+                    child_node,
+                    partial,
+                    matching_rules,
                 );
             }
         }
-        matching_rules
     }
 
     /// The rules that match at the start of `input`, given the `preceding` text: the input
     /// already consumed forward, the output already produced backward.
     pub fn find_translations(&self, input: &str, preceding: &str) -> Vec<ResolvedTranslation> {
-        self.find_translations_from_node(input, preceding, &self.root, false)
+        self.find_translations_partial(input, preceding, false)
     }
 
     /// Like [`Self::find_translations`], but when `partial`, the input may end in the
@@ -481,7 +493,24 @@ impl Trie {
         preceding: &str,
         partial: bool,
     ) -> Vec<ResolvedTranslation> {
-        self.find_translations_from_node(input, preceding, &self.root, partial)
+        let mut matches = Vec::new();
+        if !self.exact_root.transitions.is_empty() {
+            self.find_translations_from_node::<true>(
+                input,
+                preceding,
+                &self.exact_root,
+                partial,
+                &mut matches,
+            );
+        }
+        self.find_translations_from_node::<false>(
+            input,
+            preceding,
+            &self.root,
+            partial,
+            &mut matches,
+        );
+        matches
     }
 }
 

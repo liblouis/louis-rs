@@ -132,7 +132,8 @@ no input (`ResolvedTranslation::indication`). Keeping the rule lets the trace sh
 lets the rewriters see what was chosen.
 
 **Trie, transition.** A prefix tree over the input characters for every rule that is a
-fixed string, case-insensitive with case-sensitive character definitions kept aside.
+fixed string. Forward, a single-character rule matches exactly; longer rules look up each
+letter by the lowercase its table defines. Character definitions are kept aside.
 Boundary conditions are non-consuming transitions on the path, so a rule's conditions are
 checked by the same walk that matches it, and all the rules that land on the same node are
 kept for `Rank` to choose from.
