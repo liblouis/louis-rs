@@ -182,11 +182,18 @@ impl TranslationPipeline {
     ) -> Vec<Vec<ResolvedTranslation>> {
         let mut input = input.to_string();
         let mut options = options.clone();
+        let mut before_main = true;
         let mut result: Vec<Vec<ResolvedTranslation>> = Vec::new();
         for step in &self.steps {
             let translations = step.trace(&input, &options);
-            let emphasis = self.remap_emphasis(options.emphasis(), &input, &translations);
-            options = options.with_emphasis(emphasis);
+            // Only the main stage reads input emphasis. Backward, output_emphasis
+            // carries the emphasis found there through the remaining stages.
+            if matches!(step, Transformation::Primary(_)) {
+                before_main = false;
+            } else if before_main {
+                let emphasis = self.remap_emphasis(options.emphasis(), &input, &translations);
+                options = options.with_emphasis(emphasis);
+            }
             input = translations.iter().map(|t| t.output()).collect();
             result.push(translations);
         }
@@ -348,12 +355,17 @@ mod tests {
             parse_rule("emphclass italic"),
             parse_rule("begemphword italic 46"),
             parse_rule("noback correct \"a\" \"abc\""),
+            parse_rule("noback pass2 @12 @123-123"),
         ];
         let pipeline = TranslationPipeline::compile(&rules, Direction::Forward).unwrap();
-        // "b" is in italics, and stays so once "a" has become "abc"
+        // Only the original "b" is italic after "a" becomes "abc". Pass 2 then
+        // replaces each "b" with two cells, both mapped to the same source.
         let options = TranslationOptions::default()
             .with_emphasis([EmphasisSpan::new("italic", 2..3)].into_iter().collect());
-        assert_eq!(pipeline.translate_with_options("a b", &options).0, "⠁⠃⠉⠀⠨⠃");
+        let (output, positions, _) = pipeline.translate_with_options("a b", &options);
+        assert_eq!(output, "⠁⠇⠇⠉⠀⠨⠇⠇");
+        assert_eq!(positions.output_positions(), [0, 4, 5]);
+        assert_eq!(positions.input_positions(), [0, 0, 0, 0, 1, 2, 2, 2]);
     }
 
     #[test]
