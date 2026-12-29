@@ -121,11 +121,15 @@ impl Regexp {
     /// written as `match ... little ...` also fires for "Little"/"LITTLE" — but `pre`/`post`
     /// context patterns are matched case-sensitively, which is why tables sometimes spell out
     /// both cases explicitly there (e.g. `[Aa][Tt]`) when they need to.
+    /// A single character is matched exactly, as in the other rules.
     fn from_match_rule(chars: String, post: &Patterns, ctx: &CharacterClasses) -> Self {
+        let chars = if chars.chars().nth(1).is_none() {
+            Regexp::String(chars)
+        } else {
+            Regexp::CaseInsensitiveString(chars)
+        };
         Regexp::Concat(
-            Box::new(Regexp::Consume(Box::new(Regexp::Capture(Box::new(
-                Regexp::CaseInsensitiveString(chars),
-            ))))),
+            Box::new(Regexp::Consume(Box::new(Regexp::Capture(Box::new(chars))))),
             Box::new(Regexp::from_patterns(post, ctx)),
         )
     }

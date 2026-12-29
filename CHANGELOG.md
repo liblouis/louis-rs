@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Back-translating, a `prepunc` or `postpunc` rule is no longer ignored when
   an `always` rule uses the same cell: the one defined first wins, as in
   liblouis (liblouis/liblouis#2192).
+- A rule for a single letter now applies only to that exact letter, as in
+  liblouis: `contraction c` applies to "c" but not to "C". Before, it applied
+  to both, and `contraction C` to neither (#133).
 
 ## [0.4.4] - 2026-12-23
 

@@ -111,7 +111,10 @@ pub enum Transition {
 /// that only ever arise while inserting a plain character sequence.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
 enum ResolvedTransition {
-    Character(char),
+    /// Matches exactly this character.
+    CaseSensitive(char),
+    /// Matches this character and those it is the lowercase of (see [`Trie::to_lowercase`]).
+    CaseInsensitive(char),
     Start(ResolvedClasses),
     NotStart(ResolvedClasses),
     End(ResolvedClasses),
@@ -154,8 +157,14 @@ struct TrieNode {
 }
 
 impl TrieNode {
-    fn char_transition(&self, c: char) -> Option<&TrieNode> {
-        self.transitions.get(&ResolvedTransition::Character(c))
+    /// The nodes reached by consuming `c`, whose lowercase is `lowercase`.
+    fn char_transitions(&self, c: char, lowercase: char) -> impl Iterator<Item = &TrieNode> {
+        [
+            ResolvedTransition::CaseSensitive(c),
+            ResolvedTransition::CaseInsensitive(lowercase),
+        ]
+        .into_iter()
+        .filter_map(|transition| self.transitions.get(&transition))
     }
 }
 
@@ -171,10 +180,6 @@ pub struct Trie {
     /// `lookahead_classes` unless set with [`Trie::with_lookbehind_classes`]: backward,
     /// `preceding` is text while the input is braille.
     lookbehind_classes: CharacterClasses,
-    /// When true, character transitions are matched on the exact character instead of
-    /// being lowercased first. Needed for `comp6`, where `comp6 a 1` and `comp6 A 17`
-    /// are independent rules.
-    case_sensitive: bool,
     /// The lowercase of each uppercase character with a `base uppercase` rule, which can
     /// differ from Unicode's: Turkish "İ" is "i", where Unicode gives "i" and a combining
     /// dot.
@@ -195,7 +200,6 @@ impl Trie {
             root: TrieNode::default(),
             lookahead_classes: CharacterClasses::default(),
             lookbehind_classes: CharacterClasses::default(),
-            case_sensitive: false,
             lowercase: HashMap::default(),
             beg_word: BegWordScanner::default(),
             end_word: EndWordScanner::default(),
@@ -236,28 +240,16 @@ impl Trie {
     }
 
     /// Records the lowercase of `uppercase`, from a `base uppercase` rule.
-    pub fn lowercase(&mut self, uppercase: char, lowercase: char) {
+    pub fn insert_lowercase(&mut self, uppercase: char, lowercase: char) {
         self.lowercase.insert(uppercase, lowercase);
     }
 
-    /// The character a rule is looked up by: the lowercase of `c` from a `base uppercase`
-    /// rule, unless the trie is case sensitive. A character without such a rule is looked
-    /// up as it is: a capital with no `base` has cells of its own, which folding would lose.
-    /// So sv-8g1.uti's `word Och 147` gives "Och" its dot 7, where `word och 14` gives
-    /// "och" none.
-    fn lookup_char(&self, c: char) -> char {
-        if self.case_sensitive {
-            c
-        } else {
-            self.lowercase.get(&c).copied().unwrap_or(c)
-        }
-    }
-
-    pub fn case_sensitive(self) -> Self {
-        Trie {
-            case_sensitive: true,
-            ..self
-        }
+    /// The lowercase of `c` from a `base uppercase` rule. A character without such a rule is
+    /// returned as it is: a capital with no `base` has cells of its own, which lowercasing
+    /// would lose. So sv-8g1.uti's `word Och 147` gives "Och" its dot 7, where `word och 14`
+    /// gives "och" none.
+    fn to_lowercase(&self, c: char) -> char {
+        self.lowercase.get(&c).copied().unwrap_or(c)
     }
 
     /// Resolve `transition`; the look-behind reads text, the look-ahead reads text only
@@ -366,11 +358,16 @@ impl Trie {
             current_node = current_node.transitions.entry(t).or_default();
         }
 
+        // a rule for just one character is case sensitive, as in liblouis: `word a 1` doesn't
+        // apply to "A"
+        let single = from.chars().nth(1).is_none();
         for c in from.chars() {
-            current_node = current_node
-                .transitions
-                .entry(ResolvedTransition::Character(c))
-                .or_default();
+            let transition = if single {
+                ResolvedTransition::CaseSensitive(c)
+            } else {
+                ResolvedTransition::CaseInsensitive(c)
+            };
+            current_node = current_node.transitions.entry(transition).or_default();
         }
 
         if let Some(t) = after {
@@ -420,7 +417,7 @@ impl Trie {
         let c = chars.next();
         if let Some(c) = c {
             let bytes = c.len_utf8();
-            if let Some(node) = node.char_transition(self.lookup_char(c)) {
+            for node in node.char_transitions(c, self.to_lowercase(c)) {
                 // lookbehind checks sit before the characters of a rule, so `preceding`
                 // needn't grow as they are consumed
                 matching_rules.extend(self.find_translations_from_node(
@@ -455,7 +452,9 @@ impl Trie {
                     self.standing_alone.stands_alone_after(input)
                 }
                 // Character transitions have been dealt with above
-                ResolvedTransition::Character(_) => false,
+                ResolvedTransition::CaseSensitive(_) | ResolvedTransition::CaseInsensitive(_) => {
+                    false
+                }
             };
             if context_matches {
                 matching_rules.extend(
@@ -903,8 +902,8 @@ mod tests {
     fn find_translations_case_insensitive() {
         let mut trie = Trie::new();
         // as `base uppercase F f` and `base uppercase O o` give them
-        trie.lowercase('F', 'f');
-        trie.lowercase('O', 'o');
+        trie.insert_lowercase('F', 'f');
+        trie.insert_lowercase('O', 'o');
         let rule = fake_rule();
         let foo = ResolvedTranslation::new("foo", "FOO", 3, TranslationStage::Main, rule.clone());
         trie.insert(
@@ -924,9 +923,10 @@ mod tests {
     }
 
     #[test]
-    fn find_translations_case_sensitive() {
-        // a case sensitive trie keeps `a` and `A` apart, as comp6 requires
-        let mut trie = Trie::new().case_sensitive();
+    fn find_translations_of_one_character_case_sensitive() {
+        // rules for one character keep `a` and `A` apart, as `comp6` requires
+        let mut trie = Trie::new();
+        trie.insert_lowercase('A', 'a');
         let rule = fake_rule();
         let lower = ResolvedTranslation::new("a", "1", 1, TranslationStage::Main, rule.clone());
         let upper = ResolvedTranslation::new("A", "17", 1, TranslationStage::Main, rule.clone());

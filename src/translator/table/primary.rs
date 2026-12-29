@@ -168,8 +168,7 @@ impl PrimaryTableBuilder {
                 .with_standing_alone_scanner(standing_alone.clone()),
             comp6_trie: Trie::new()
                 .with_context(lookahead_classes.clone())
-                .with_lookbehind_classes(lookbehind_classes.clone())
-                .case_sensitive(),
+                .with_lookbehind_classes(lookbehind_classes.clone()),
             nocross_trie: Trie::new()
                 .with_context(lookahead_classes)
                 .with_lookbehind_classes(lookbehind_classes)
@@ -1221,8 +1220,8 @@ impl PrimaryTable {
                     builder.mode_indicator.base(*derived, *base);
                     builder.uppercase_indicator.base(*derived, *base);
                     if name == "uppercase" {
-                        builder.trie.lowercase(*derived, *base);
-                        builder.nocross_trie.lowercase(*derived, *base);
+                        builder.trie.insert_lowercase(*derived, *base);
+                        builder.nocross_trie.insert_lowercase(*derived, *base);
                     }
                     if let Some(translation) = ctx.character_definitions().get(base).cloned() {
                         // Backward, as in liblouis, the derived character has no dots of
@@ -3470,6 +3469,7 @@ mod tests {
             parse_rule("capsletter 6"),
             parse_rule("nocontractsign 56"),
             parse_rule("contraction b"),
+            parse_rule("contraction B"),
             parse_rule("contraction ab"),
         ];
         let context = TableContext::compile(&rules).unwrap();
@@ -4112,6 +4112,38 @@ mod tests {
             PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
                 .unwrap();
         assert_eq!(table.translate("İn"), "⠠⠔");
+    }
+
+    #[test]
+    fn rule_for_one_letter_does_not_match_its_capital() {
+        let translate = |rule: &str, input: &str| {
+            let rules = [
+                parse_rule("space \\s 0"),
+                parse_rule("lowercase a 1"),
+                parse_rule("base uppercase A a"),
+                parse_rule("capsletter 6"),
+                parse_rule("nocontractsign 25"),
+                parse_rule(rule),
+            ];
+            let context = TableContext::compile(&rules).unwrap();
+            PrimaryTable::compile(&rules, Direction::Forward, TranslationStage::Main, &context)
+                .unwrap()
+                .translate(input)
+        };
+        for rule in [
+            "word a 123",
+            "always a 123",
+            "nocross always a 123",
+            "match - a - 123",
+        ] {
+            assert_eq!(translate(rule, "a"), "⠇", "{rule}");
+            assert_eq!(translate(rule, "A"), "⠠⠁", "{rule}");
+        }
+        assert_eq!(translate("contraction a", "a"), "⠒⠁");
+        assert_eq!(translate("contraction a", "A"), "⠠⠁");
+        assert_eq!(translate("contraction A", "A"), "⠒⠠⠁");
+        // a rule for several letters ignores case
+        assert_eq!(translate("word aa 123", "Aa"), "⠠⠇");
     }
 
     #[test]
