@@ -328,6 +328,13 @@ impl HasPrecedence for Rule {
             | Rule::Endcaps { .. }
             | Rule::Begcapsphrase { .. }
             | Rule::Endcapsphrase { .. }
+            | Rule::Modeletter { .. }
+            | Rule::Begmodeword { .. }
+            | Rule::Endmodeword { .. }
+            | Rule::Begmode { .. }
+            | Rule::Endmode { .. }
+            | Rule::Begmodephrase { .. }
+            | Rule::Endmodephrase { .. }
             | Rule::Numsign { .. }
             | Rule::Nonumsign { .. }
             | Rule::Begcomp { .. }
