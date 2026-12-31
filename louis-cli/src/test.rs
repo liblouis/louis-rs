@@ -1,5 +1,7 @@
 //! A test runner for tests defined in [liblouis](https://liblouis.io) YAML test files
 
+pub mod coverage;
+
 use std::{collections::HashMap, path::PathBuf};
 
 use rayon::prelude::*;
@@ -8,7 +10,7 @@ use search_path::SearchPath;
 
 use louis::Emphasis;
 use louis::internals::{
-    parser::{self, Direction, TableError},
+    parser::{self, AnchoredRule, Direction, TableError},
     translator::{
         self, DisplayTable, PositionMap, TranslationModes, TranslationOptions, TranslationPipeline,
     },
@@ -208,11 +210,7 @@ impl<'a> TestMatrix<'a> {
         Ok(DisplayTable::compile(&display_rules, direction))
     }
 
-    fn translation_table(
-        &self,
-        table: &Table,
-        direction: Direction,
-    ) -> Result<TranslationPipeline, TestError> {
+    fn translation_rules(table: &Table) -> Result<Vec<AnchoredRule>, TestError> {
         let search_path = SearchPath::new_or("LOUIS_TABLE_PATH", ".");
         let rules = match table {
             Table::Simple(path) => parser::table_expanded_in(path.as_path(), &search_path)?,
@@ -223,7 +221,7 @@ impl<'a> TestMatrix<'a> {
                 }
                 rules
             }
-            Table::Inline(text) => {
+            Table::Inline { text, .. } => {
                 let rules = parser::table(text, None)?;
                 parser::expand_includes(rules, &search_path, &[])?
             }
@@ -246,73 +244,59 @@ impl<'a> TestMatrix<'a> {
                 parser::table_expanded_in(found, &search_path)?
             }
         };
-        // the display table is a pipeline stage on the braille side, so the pipeline
-        // applies it in the right place for `direction` and it composes into the positions
-        Ok(TranslationPipeline::compile(&rules, direction)?
-            .with_display(self.display_table(direction)?))
+        Ok(rules)
+    }
+
+    /// Run check and coverage over the same tables and directions, including the
+    /// reversal of input and expected output for a bothDirections block.
+    fn for_each_table(
+        &self,
+        mut visit: impl FnMut(&Table, &[AnchoredRule], &TranslationPipeline, Direction, &[Test]),
+    ) -> Result<(), TestError> {
+        let mut run = |direction, tests: &[Test]| -> Result<(), TestError> {
+            for table in self.tables {
+                let rules = Self::translation_rules(table)?;
+                // The display stage runs on the braille side in either direction.
+                let pipeline = TranslationPipeline::compile(&rules, direction)?
+                    .with_display(self.display_table(direction)?);
+                visit(table, &rules, &pipeline, direction, tests);
+            }
+            Ok(())
+        };
+        if matches!(self.mode, TestMode::Forward | TestMode::BothDirections) {
+            run(Direction::Forward, self.tests)?;
+        }
+        if option_env!("LOUIS_TEST_FORWARD_ONLY").is_none() {
+            match self.mode {
+                TestMode::Backward => run(Direction::Backward, self.tests)?,
+                TestMode::BothDirections => {
+                    let reversed: Vec<_> = self.tests.iter().cloned().map(Test::reverse).collect();
+                    run(Direction::Backward, &reversed)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     pub fn check(&self) -> Result<Vec<TestResult>, TestError> {
         let mut results = Vec::new();
-        match self.mode {
-            TestMode::Forward => {
-                for table in self.tables {
-                    let table = self.translation_table(table, Direction::Forward)?;
-                    results.extend(
-                        self.tests
-                            .par_iter()
-                            .map(|test| test.check(&table, Direction::Forward))
-                            .collect::<Vec<_>>(),
-                    );
-                }
-            }
-            TestMode::Backward => {
-                // ignore the backward test if LOUIS_TEST_FOWARD_ONLY is defined
-                if option_env!("LOUIS_TEST_FORWARD_ONLY").is_none() {
-                    for table in self.tables {
-                        let table = self.translation_table(table, Direction::Backward)?;
-                        results.extend(
-                            self.tests
-                                .par_iter()
-                                .map(|test| test.check(&table, Direction::Backward))
-                                .collect::<Vec<_>>(),
-                        );
-                    }
-                }
-            }
-            TestMode::BothDirections => {
-                for table in self.tables {
-                    let table = self.translation_table(table, Direction::Forward)?;
-                    results.extend(
-                        self.tests
-                            .par_iter()
-                            .map(|test| test.check(&table, Direction::Forward))
-                            .collect::<Vec<_>>(),
-                    );
-                }
-                // ignore the backward test if LOUIS_TEST_FOWARD_ONLY is defined
-                if option_env!("LOUIS_TEST_FORWARD_ONLY").is_none() {
-                    // reverse the tests, i.e. swap `input` and `expected`
-                    let reversed: Vec<Test> =
-                        self.tests.iter().cloned().map(|t| t.reverse()).collect();
-                    for table in self.tables {
-                        let table = self.translation_table(table, Direction::Backward)?;
-                        results.extend(
-                            reversed
-                                .par_iter()
-                                .map(|test| test.check(&table, Direction::Backward))
-                                .collect::<Vec<_>>(),
-                        );
-                    }
-                }
-            }
-            // not implemented
-            TestMode::Display | TestMode::Hyphenate | TestMode::HyphenateBraille => {
-                for _ in self.tables {
-                    results.extend(self.tests.iter().map(|_| TestResult::Skipped));
-                }
+        if matches!(
+            self.mode,
+            TestMode::Display | TestMode::Hyphenate | TestMode::HyphenateBraille
+        ) {
+            for _ in self.tables {
+                results.extend(self.tests.iter().map(|_| TestResult::Skipped));
             }
         }
+        self.for_each_table(|_, _, pipeline, direction, tests| {
+            results.extend(
+                tests
+                    .par_iter()
+                    .map(|test| test.check(pipeline, direction))
+                    .collect::<Vec<_>>(),
+            );
+        })?;
         Ok(results)
     }
 }
@@ -330,7 +314,7 @@ pub enum Table {
     /// A list of (file based) braille tables
     List(Vec<PathBuf>),
     /// A braille table that is defined inline in the YAML file
-    Inline(String),
+    Inline { text: String, line: usize },
 }
 
 /// A display table to be used in a [`Test`].
@@ -417,10 +401,7 @@ pub struct Test {
 }
 
 impl Test {
-    fn check(&self, table: &TranslationPipeline, direction: Direction) -> TestResult {
-        if self.skipped {
-            return TestResult::Skipped;
-        }
+    fn options(&self) -> TranslationOptions {
         let mut options = TranslationOptions::default()
             .with_modes(self.modes)
             .with_emphasis(self.emphasis.clone());
@@ -429,7 +410,15 @@ impl Test {
         {
             options = options.with_cursor_position(cursor);
         }
-        let (translated, positions, emphasis) = table.translate_with_options(&self.input, &options);
+        options
+    }
+
+    fn check(&self, table: &TranslationPipeline, direction: Direction) -> TestResult {
+        if self.skipped {
+            return TestResult::Skipped;
+        }
+        let (translated, positions, emphasis) =
+            table.translate_with_options(&self.input, &self.options());
         let matched = translated == self.expected;
         if matched {
             if self.xfail.is_failure(direction) {

@@ -165,7 +165,7 @@ impl YAMLParser {
         Ok(tables)
     }
 
-    fn table(&mut self) -> Result<Table, ParseError> {
+    fn table(&mut self, line: usize) -> Result<Table, ParseError> {
         let table = match self.events.peek() {
             Some(Ok((Event::MappingStart(..), _))) => {
                 let mut query = self.table_query()?;
@@ -175,7 +175,10 @@ impl YAMLParser {
             Some(Ok((Event::SequenceStart(..), _))) => Table::List(self.table_list()?),
             // a block literal (`|`) or folded (`>`) scalar is an inline table
             Some(Ok((Event::Scalar(_, ScalarStyle::Literal | ScalarStyle::Folded, ..), _))) => {
-                Table::Inline(self.scalar()?)
+                Table::Inline {
+                    line,
+                    text: self.scalar()?,
+                }
             }
             Some(Ok((Event::Scalar(..), _))) => {
                 let value = self.scalar()?;
@@ -462,6 +465,22 @@ impl YAMLParser {
 
     pub fn yaml(&mut self) -> Result<Vec<TestResult>, ParseError> {
         let mut results = Vec::new();
+        self.for_each_matrix(|suite| {
+            // A block whose table will not load is reported as one error
+            // among the results rather than aborting the whole file.
+            match suite.check() {
+                Ok(test_results) => results.extend(test_results),
+                Err(error) => results.push(TestResult::Error(error.to_string())),
+            }
+        })?;
+        Ok(results)
+    }
+
+    /// Visit a tests block while its tables, display and flags are in scope.
+    pub fn for_each_matrix(
+        &mut self,
+        mut visit: impl FnMut(TestMatrix<'_>),
+    ) -> Result<(), ParseError> {
         let mut current_display_table = None;
         let mut current_tables = Vec::new();
         let mut test_mode: TestMode = TestMode::Forward;
@@ -470,7 +489,8 @@ impl YAMLParser {
         self.stream_start()?;
         self.document_start()?;
         self.mapping_start()?;
-        while let Some(Ok((Event::Scalar(..), _))) = self.events.peek() {
+        while let Some(Ok((Event::Scalar(..), span))) = self.events.peek() {
+            let line = span.start.line();
             let value = self.scalar()?;
             match &*value {
                 "display" => {
@@ -482,12 +502,10 @@ impl YAMLParser {
                     // collect all tables and run the following tests for all of
                     // them. Otherwise we replace the previous table definition
                     // with the current one.
-                    if previous_event_was_table {
-                        current_tables.push(self.table()?);
-                    } else {
+                    if !previous_event_was_table {
                         current_tables.clear();
-                        current_tables.push(self.table()?);
                     }
+                    current_tables.push(self.table(line)?);
                     previous_event_was_table = true;
                 }
                 "flags" => {
@@ -502,12 +520,7 @@ impl YAMLParser {
                         &test_mode,
                         &tests,
                     );
-                    // A block whose table will not load is reported as one error
-                    // among the results rather than aborting the whole file.
-                    match suite.check() {
-                        Ok(test_results) => results.extend(test_results),
-                        Err(error) => results.push(TestResult::Error(error.to_string())),
-                    }
+                    visit(suite);
                     // flags apply to the next tests block only
                     test_mode = TestMode::Forward;
                     previous_event_was_table = false;
@@ -519,8 +532,7 @@ impl YAMLParser {
         }
         self.mapping_end()?;
         self.document_end()?;
-        self.stream_end()?;
-        Ok(results)
+        self.stream_end()
     }
 }
 

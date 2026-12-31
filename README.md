@@ -92,7 +92,22 @@ The liblouis tables come with it, so you can translate something right away:
     │ Total            │ 8     │ 100.0%    │ 0.0%     │ 0.0%     │ 0.0%       │ 0          │
     └──────────────────└───────└───────────└──────────└──────────└────────────└────────────┘
 
-and `query` finds tables by their metadata, best match first:
+`coverage` (experimental) lists the translation table rules that no test in a
+YAML file uses. Add `--summary` for counts per file:
+
+    $ louis coverage --summary ~/src/liblouis/tests/braille-specs/de-de-comp8.yaml
+
+It traces the inputs that `check` would translate, including expected failures,
+and skips the tests that `check` skips. A rule counts once per YAML file by its
+source file and line, even across includes and both directions. For inline
+tables the location gives the YAML line of the `table` key and the line inside
+that table. The total adds the per-file counts.
+
+A hit means a translation step named the rule as its origin. A rule that only
+configures the translator may never appear in a trace, and several paths through
+the translator can select the same rule. See [ADR-0014](doc/adr/0014-rule-level-coverage-tool.org).
+
+`query` finds tables by their metadata, best match first:
 
     $ louis query language:de contraction:full
     ["de-g2.ctb", "de-g2-detailed.ctb"]

@@ -115,6 +115,15 @@ enum Commands {
         #[arg(required = true)]
         yaml_files: Vec<PathBuf>,
     },
+    /// List translation rules never seen in the YAML tests' traces (experimental).
+    Coverage {
+        /// Only show rule counts per YAML file
+        #[arg(short, long)]
+        summary: bool,
+        /// YAML document(s) that specify the tests
+        #[arg(required = true)]
+        yaml_files: Vec<PathBuf>,
+    },
     /// Find braille tables based on a metadata query. The tables are
     /// searched in the search path `LOUIS_TABLE_PATH`, or among the
     /// tables that come with louis if it is not set.
@@ -393,14 +402,14 @@ impl YAMLTestResult {
     }
 }
 
-/// Parses and runs a single YAML test file, returning either the test
-/// results or a ready-to-print error message.
-fn check_yaml_file(path: &Path) -> Result<Vec<test::TestResult>, String> {
+fn yaml_parser(path: &Path) -> Result<YAMLParser, String> {
     let file =
         File::open(path).map_err(|e| format!("Could not open yaml file {:?} ({})", path, e))?;
-    let mut parser = YAMLParser::new(file)
-        .map_err(|e| format!("Could not create parser {:?} ({:?})", path, e))?;
-    parser
+    YAMLParser::new(file).map_err(|e| format!("Could not create parser {:?} ({:?})", path, e))
+}
+
+fn check_yaml_file(path: &Path) -> Result<Vec<test::TestResult>, String> {
+    yaml_parser(path)?
         .yaml()
         .map_err(|e| format!("{}: {}", path.display(), e))
 }
@@ -579,6 +588,10 @@ fn main() -> ExitCode {
             yaml_files,
             summary,
         } => check_yaml(yaml_files, summary),
+        Commands::Coverage {
+            yaml_files,
+            summary,
+        } => test::coverage::report(&yaml_files, summary),
         Commands::External(args) => external(&args),
         Commands::Query { query } => {
             let index = if use_bundled_tables() {
