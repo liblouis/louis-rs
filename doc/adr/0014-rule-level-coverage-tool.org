@@ -2,9 +2,9 @@
 #+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
 #+language: en
 
-* ACCEPTED ADR-0014: A rule-level coverage tool for the YAML test suite
+* REJECTED ADR-0014: A rule-level coverage tool for the YAML test suite
 - Deciders :: CE
-- Date :: [2026-08-28 Fri]
+- Date :: [2027-01-01 Fri]
 
 ** Context and Problem Statement
 
@@ -45,13 +45,21 @@ with no new instrumentation required.
 
 ** Decision Drivers
 
-- This is a real side quest relative to louis-rs's actual goal (a
-  compatible from-scratch braille translator), not a step toward it.
-- The infrastructure cost is genuinely near zero -- the hard part
-  (attributing output back to a source rule) already existed for
-  ~trace~, coverage just reuses it -- which is exactly why it's worth
-  writing down rather than losing, even though it's not worth pursuing
-  right now.
+- There is no known use case. Nobody who writes tables has asked for
+  the tool, and the uses considered do not hold up:
+  - /Finding untested rules/: over the liblouis suite about 92% of the
+    rules are reported as not exercised (796,355 of 866,299, summed over
+    the YAML files, as reported in PR #140). A list of that size gives a
+    table author nothing to act on. The report is also per YAML file,
+    where an author would need it per table, over all its YAML files.
+  - /Trimming redundant tests/: two tests that use the same rule are not
+    necessarily redundant, as the context they use it in can differ.
+  - /Finding bugs in louis-rs/: that a rule is not exercised does not
+    say whether it works. Comparing the output with liblouis on real
+    text does.
+- The tool is cheap to implement, as ~trace~ already attributes output to
+  rules, but a subcommand has to be maintained, and sharing the test
+  runner with ~check~ touches the code the parity figures depend on.
 - A real limitation surfaced while building it, worth recording so it
   isn't rediscovered the hard way: coverage here is measured per
   *table rule*, not per *engine code path*. Capitalization/lettersign
@@ -66,14 +74,15 @@ with no new instrumentation required.
 
 ** Decision Outcome
 
-Don't build this out further for now; park the prototype unmerged
-rather than either finishing it or discarding it. The code lives on
-branch ~coverage-prototype~ (not merged to ~main~) for anyone -- an
-outside contributor included -- who wants to pick it up.
+Don't add the tool. A working implementation is not a reason to
+reconsider, as the implementation was never the obstacle. A concrete need
+is: a table author who would use the report, and can say what they would
+do with it.
 
 ** Links
 
-- Prototype branch: ~coverage-prototype~
+- Prototype branch: ~coverage-prototype~ (not merged)
+- [[https://github.com/liblouis/louis-rs/issues/27][Issue #27]] and [[https://github.com/liblouis/louis-rs/pull/140][PR #140]], a complete implementation, both closed
 - ~src/translator/translation.rs~ (~ResolvedTranslation::origin~),
   ~src/translator/pipeline.rs~ (~trace_with_options~),
   ~src/parser.rs~ (~AnchoredRule~)

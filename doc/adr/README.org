@@ -22,7 +22,7 @@ When you add a record or change its status, update its row in the table below to
 | [[file:0011-regexp-find-inline-bitset.org][ADR-0011]] | Give ~CompiledRegexp::find~ an inline bitset and fixed-capacity thread buffer, swapped by reference  | ACCEPTED   |
 | [[file:0012-unimplemented-opcodes.org][ADR-0012]] | Opcodes deliberately not implemented: ~uplow~, ~locale~, ~backmatch~, ~compdots~, ~nobreak~, ~macro~, ~exactdots~, ~grouping~ | ACCEPTED   |
 | [[file:0013-no-inferred-display-entries.org][ADR-0013]] | Don't infer ~DisplayTable~ entries from a table's own character definitions                          | ACCEPTED   |
-| [[file:0014-rule-level-coverage-tool.org][ADR-0014]] | A rule-level coverage tool for the YAML test suite                                                   | ACCEPTED   |
+| [[file:0014-rule-level-coverage-tool.org][ADR-0014]] | A rule-level coverage tool for the YAML test suite                                                   | REJECTED   |
 | [[file:0015-table-lookup.org][ADR-0015]] | Table lookup: a distinct ~LOUIS_TABLE_PATH~, and which liblouis resolution steps we skip             | ACCEPTED   |
 | [[file:0016-rule-selection-by-rank.org][ADR-0016]] | Rule selection ranks by what the rules say, then by definition order                                 | ACCEPTED   |
 | [[file:0017-braille-formatter.org][ADR-0017]] | A braille formatter on top of louis-rs, as a replacement for liblouisutdml                           | PROPOSED   |
