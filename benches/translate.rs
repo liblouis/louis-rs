@@ -15,7 +15,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use louis::{Direction, Translator};
+use louis::{Direction, EmphasisSpan, TranslationOptions, Translator};
 
 const WORD: &str = "understanding";
 
@@ -56,6 +56,12 @@ fn translate_benchmark(c: &mut Criterion) {
         group.throughput(criterion::Throughput::Bytes(input.len() as u64));
         group.bench_function(name, |b| b.iter(|| translator.translate(black_box(input))));
     }
+    let options = TranslationOptions::default()
+        .with_emphasis([EmphasisSpan::new("italic", 4..15)].into_iter().collect());
+    group.throughput(criterion::Throughput::Bytes(SENTENCE.len() as u64));
+    group.bench_function("sentence-italic", |b| {
+        b.iter(|| translator.translate_with_options(black_box(SENTENCE), &options))
+    });
     group.finish();
 
     // Backward translation reads Unicode braille, so *every* input character is in
