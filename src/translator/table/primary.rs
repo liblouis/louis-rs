@@ -1,9 +1,6 @@
 use crate::collections::{HashMap, HashSet};
 
-use super::{
-    number_mode::{NumberMode, NumberModeBuilder},
-    repword,
-};
+use super::repword;
 use log::warn;
 
 use crate::{
@@ -30,6 +27,7 @@ use crate::{
             uppercase::{self, BackwardCapsBuilder},
         },
         match_pattern::{MatchPatterns, MatchPatternsBuilder},
+        number_mode::{NumberMode, NumberModeBuilder},
         position_constraints::{
             BackwardCapsPassageConstrainer, BackwardNoContractConstrainerBuilder,
             CapsNoContConstrainerBuilder, ComputerBrailleConstrainer, Constrainer, Constrainers,

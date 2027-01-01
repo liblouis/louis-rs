@@ -197,7 +197,7 @@ sign, its input being braille.
 
 - Amends [[file:0005-precomputed-indication-events.org][ADR-0005]] for the number signs and [[file:0006-backward-indication-events.org][ADR-0006]] for number mode
 - [[https://github.com/liblouis/louis-rs/issues/95][#95]], with the uniform model of the number opcodes in its comments
-- ~src/translator/table/number_mode.rs~: ~NumberMode~, backward
+- ~src/translator/number_mode.rs~: ~NumberMode~, backward
 - ~src/translator/indication/numeric.rs~: ~NumberSigns~, forward
 - liblouis ~lou_backTranslateString.c~: ~itsANumber~, ~back_selectRule~
 - liblouis ~lou_translateString.c~: ~insertNumberSign~, ~checkNumericMode~

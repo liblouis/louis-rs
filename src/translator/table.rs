@@ -1,6 +1,5 @@
 pub mod display;
 pub mod multipass;
-mod number_mode;
 pub mod primary;
 mod repword;
 

@@ -22,6 +22,7 @@ mod effect;
 mod end_word;
 mod indication;
 mod match_pattern;
+mod number_mode;
 mod options;
 mod pipeline;
 mod position_constraints;

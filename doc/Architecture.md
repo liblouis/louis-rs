@@ -183,7 +183,7 @@ letter, capital or computer braille indicator, or text after a digit that isn't 
 or a numeric mode character ends it. The guards for numbers read it: in a number a cell
 shared by a digit and a letter reads as the digit, and `endnum` applies. It keeps only
 what the table says about numbers, and the loop asks it with the history
-(`table/number_mode.rs`).
+(`number_mode.rs`).
 
 **Rewriter.** Rewrites the chosen translations after the loop, where the result depends on
 the rule chosen rather than on the text. It may insert translations or change them:
